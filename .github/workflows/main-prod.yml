@@ -48,9 +48,8 @@ jobs:
           DIRECT_URL: ${{ secrets.DIRECT_URL }}
           DATABASE_URL: ${{ secrets.DIRECT_URL }}
 
-      - name: Build (Remove Prisma + Debian Libraies)
+      - name: Build Lambda bundle
         run: |
-          tsc
           npm run build-remove-prisma
           npm run build-remove-primsa-debian
           npm run build-zip
