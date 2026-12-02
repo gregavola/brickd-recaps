@@ -9,6 +9,7 @@ import {
   generateYearInBricks2026,
   get2026CommunityStats,
   type GeneratedYearInBricks2026,
+  type QueryProgress,
 } from "./year-in-bricks-2026";
 
 type Report = Pick<
@@ -139,7 +140,15 @@ const publishYearInBricks2026 = async (
   reportId: number,
   generated: GeneratedYearInBricks2026,
   itemCount: number,
-  startedAt: number,
+  progress: {
+    logId: number | null;
+    batchStartOffset?: number;
+    batchEndOffset?: number;
+    userOffset?: number;
+    startedAt: Date;
+    startedAtMs: number;
+    socialQueryMs?: number;
+  },
 ) => {
   const { userId, userUuid, report } = generated;
   // The legacy table has no unique constraint for (reportId, userId).
@@ -177,9 +186,37 @@ const publishYearInBricks2026 = async (
       itemCount,
       dataUrl,
       updatedAt: new Date(),
-      timeTaken: performance.now() - startedAt,
+      timeTaken: performance.now() - progress.startedAtMs,
     },
   });
+
+  if (progress.logId !== null && progress.userOffset !== undefined) {
+    await prisma.brickd_UserRecapReportLog.update({
+      where: { id: progress.logId },
+      data: { currentOffset: progress.userOffset, updatedAt: new Date() },
+    });
+  }
+
+  console.log(
+    JSON.stringify({
+      event: "yib_recap_user_complete",
+      reportId,
+      logId: progress.logId,
+      batchStartOffset: progress.batchStartOffset ?? null,
+      batchEndOffset: progress.batchEndOffset ?? null,
+      userOffset: progress.userOffset ?? null,
+      userId,
+      userName: report.user.userName,
+      totalSets: itemCount,
+      durationMs: Number((performance.now() - progress.startedAtMs).toFixed(3)),
+      socialQueryMs: progress.socialQueryMs,
+      startedAt: progress.startedAt.toISOString(),
+      completedAt: new Date().toISOString(),
+      userTimeZone: report.window.timeZone,
+      startDate: report.window.startDate,
+      endDateInclusive: report.window.endDateInclusive,
+    }),
+  );
   return dataUrl;
 };
 
@@ -199,14 +236,52 @@ export const processYearInBricks2026 = async (
 ) => {
   assert2026Report(report);
   const startedAt = performance.now();
-  if (userId !== undefined) {
-    const generated = await generateSingleYearInBricks2026(userId);
-    return publishYearInBricks2026(
-      report.id,
-      generated,
-      generated.itemCount,
-      startedAt,
+  const logUsers = (userIds: number[], batchStartOffset: number | null) => {
+    console.log(
+      JSON.stringify({
+        event: "yib_recap_users_started",
+        reportId: report.id,
+        logId,
+        batchStartOffset,
+        totalUsers: userIds.length,
+        userIds,
+      }),
     );
+  };
+  const socialQueryTimes = new Map<number, number>();
+  const logQueryProgress = (progress: QueryProgress) => {
+    if (progress.status === "finished" && progress.userId !== undefined) {
+      socialQueryTimes.set(
+        progress.userId,
+        Number(progress.durationMs.toFixed(3)),
+      );
+    } else if (progress.status === "failed") {
+      console.error(
+        JSON.stringify({
+          event: "yib_recap_query_failed",
+          reportId: report.id,
+          logId,
+          batchStartOffset: offset ?? null,
+          userId: progress.userId ?? userId ?? null,
+          query: progress.label,
+          durationMs: Number(progress.durationMs.toFixed(3)),
+        }),
+      );
+    }
+  };
+  if (userId !== undefined) {
+    const userStartedAt = new Date();
+    logUsers([userId], null);
+    const generated = await generateSingleYearInBricks2026(
+      userId,
+      logQueryProgress,
+    );
+    return publishYearInBricks2026(report.id, generated, generated.itemCount, {
+      logId,
+      startedAt: userStartedAt,
+      startedAtMs: startedAt,
+      socialQueryMs: socialQueryTimes.get(userId),
+    });
   }
   if (offset == null || !logId || !report.startTime) {
     throw new Error(
@@ -246,23 +321,32 @@ export const processYearInBricks2026 = async (
   });
 
   try {
-    const generated = await generateYearInBricks2026(
-      audience.map((user) => user.userId),
+    const userIds = audience.map((user) => user.userId);
+    logUsers(userIds, offset);
+    const generated = await generateYearInBricks2026(userIds, logQueryProgress);
+    const audienceRows = new Map(
+      audience.map((user, index) => [
+        user.userId,
+        { totalSets: user.totalSets, userOffset: offset + index },
+      ]),
     );
-    const audienceCounts = new Map(
-      audience.map((user) => [user.userId, user.totalSets]),
-    );
-    for (const [index, user] of generated.entries()) {
+    const batchEndOffset = offset + audience.length - 1;
+    for (const user of generated) {
+      const { totalSets, userOffset } = audienceRows.get(user.userId);
       await publishYearInBricks2026(
         report.id,
         user,
-        audienceCounts.get(user.userId) ?? user.itemCount,
-        performance.now(),
+        totalSets ?? user.itemCount,
+        {
+          logId: log.id,
+          batchStartOffset: offset,
+          batchEndOffset,
+          userOffset,
+          startedAt: new Date(),
+          startedAtMs: performance.now(),
+          socialQueryMs: socialQueryTimes.get(user.userId),
+        },
       );
-      await prisma.brickd_UserRecapReportLog.update({
-        where: { id: log.id },
-        data: { currentOffset: offset + index, updatedAt: new Date() },
-      });
     }
   } catch (error) {
     await prisma.brickd_UserRecapReportLog.updateMany({

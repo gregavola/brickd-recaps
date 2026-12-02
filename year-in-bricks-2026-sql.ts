@@ -389,10 +389,17 @@ export const collectionStories2026 = (userIds: number[]) => Prisma.sql`
   ORDER BY w.id
 `;
 
+const qualifyingView = Prisma.sql`
+  v."isBot" = 0 AND BTRIM(v."ipAddress") <> '' AND ${inWindow(Prisma.sql`v."createdAt"`)}
+`;
+
 export const socialStories2026 = (userIds: number[]) => Prisma.sql`
   WITH ${selectedWindows(userIds)},
   activities AS (
-    SELECT a.*, w.starts, w.ends, w."isPrivate" AS private_author
+    SELECT a.id, a.uuid, a."userId", a."discussionId", a."isGroupItem", a."groupId",
+      a."mediaId", a."buildNoteId", a."parentId", a."collectionMediaId", a."collectionItemId",
+      a."collectionMinifigItemId", a."discussionRepostId", a."postId", a."eventId", a."contestEntryId",
+      w.starts, w.ends, w."isPrivate" AS private_author
     FROM user_windows w
     JOIN brickd."brickd_UserActivity" a ON a."userId" = w.id
   ),
@@ -406,33 +413,46 @@ export const socialStories2026 = (userIds: number[]) => Prisma.sql`
     SELECT * FROM discussions WHERE "isPublished" = 1 AND "needsAuth" = 0
   ),
   interactions AS (
-    SELECT i."userId", COUNT(*) AS likes, 0 AS comments
-    FROM activities i JOIN brickd."brickd_UserLike" l ON l."activityId" = i.id
-    WHERE ${inWindow(Prisma.sql`l."createdAt"`)}
+    SELECT i."userId",
+      SUM((
+        SELECT COUNT(*) FROM brickd."brickd_UserLike" l
+        WHERE l."activityId" = i.id AND ${inWindow(Prisma.sql`l."createdAt"`)}
+      )) AS likes,
+      SUM((
+        SELECT COUNT(*) FROM brickd."brickd_UserComment" c
+        WHERE c."activityId" = i.id AND c."isActive" = 1 AND ${inWindow(Prisma.sql`c."createdAt"`)}
+      )) AS comments
+    FROM activities i
     GROUP BY i."userId"
     UNION ALL
-    SELECT i."userId", 0, COUNT(*)
-    FROM activities i JOIN brickd."brickd_UserComment" c ON c."activityId" = i.id
-    WHERE c."isActive" = 1 AND ${inWindow(Prisma.sql`c."createdAt"`)}
-    GROUP BY i."userId"
-    UNION ALL
-    SELECT i."userId", COUNT(*), 0
-    FROM discussions i JOIN brickd."brickd_DiscussionLike" l ON l."discussionId" = i.id
-    WHERE ${inWindow(Prisma.sql`l."createdAt"`)}
-    GROUP BY i."userId"
-    UNION ALL
-    SELECT i."userId", 0, COUNT(*)
-    FROM discussions i JOIN brickd."brickd_DiscussionMessage" m ON m."discussionId" = i.id
-    WHERE m."isDeleted" = 0 AND ${inWindow(Prisma.sql`m."createdAt"`)}
+    SELECT i."userId",
+      SUM((
+        SELECT COUNT(*) FROM brickd."brickd_DiscussionLike" l
+        WHERE l."discussionId" = i.id AND ${inWindow(Prisma.sql`l."createdAt"`)}
+      )),
+      SUM((
+        SELECT COUNT(*) FROM brickd."brickd_DiscussionMessage" m
+        WHERE m."discussionId" = i.id AND m."isDeleted" = 0 AND ${inWindow(Prisma.sql`m."createdAt"`)}
+      ))
+    FROM discussions i
     GROUP BY i."userId"
   ),
   engagement AS (
     SELECT "userId", SUM(likes)::bigint AS likes, SUM(comments)::bigint AS comments
     FROM interactions GROUP BY "userId"
   ),
+  viewed_activities AS MATERIALIZED (
+    SELECT i.*
+    FROM activities i
+    WHERE i.private_author = 0 AND i."isGroupItem" = 0
+      AND EXISTS (
+        SELECT 1 FROM brickd."brickd_Views" v
+        WHERE v."activityId" = i.id AND ${qualifyingView}
+      )
+  ),
   public_activities AS (
     SELECT a.id, a.uuid, a."userId", a."discussionId", a.starts, a.ends
-    FROM activities a
+    FROM viewed_activities a
     LEFT JOIN brickd."brickd_UserCollectionItemMedia" m ON m.id = a."mediaId"
     LEFT JOIN brickd."brickd_UserCollectionItemNote" n ON n.id = a."buildNoteId"
     LEFT JOIN brickd."brickd_UserCollectionItemMediaGroupParent" mg ON mg.id = a."parentId"
@@ -447,8 +467,7 @@ export const socialStories2026 = (userIds: number[]) => Prisma.sql`
     LEFT JOIN brickd."brickd_BuildEvent" e ON e.id = COALESCE(a."eventId", p."eventId")
     LEFT JOIN brickd."brickd_ContestEntry" ce ON ce.id = a."contestEntryId"
     LEFT JOIN brickd."brickd_Contest" contest ON contest.id = ce."contestId"
-    WHERE a.private_author = 0 AND a."isGroupItem" = 0
-      AND (m.id IS NULL OR (m."isPrivate" = 0 AND m."isActive" = 1))
+    WHERE (m.id IS NULL OR (m."isPrivate" = 0 AND m."isActive" = 1))
       AND (cm.id IS NULL OR cm."isActive" = 1)
       AND (dr.id IS NULL OR (rd."isDeleted" = 0 AND rd."isPublished" = 1 AND rd."needsAuth" = 0))
       AND (p.id IS NULL OR p."isActive" = 1)
@@ -468,25 +487,40 @@ export const socialStories2026 = (userIds: number[]) => Prisma.sql`
           AND (c."isPrivate" <> 0 OR c."isPublished" <> 1 OR c."isTestingCollection" <> 0)
       )
   ),
-  viewer_ips AS (
-    SELECT i."userId", COALESCE(d.uuid, i.uuid) AS uuid,
-      CASE WHEN d.id IS NULL THEN i.id END AS activity_id, d.id AS discussion_id,
-      NULLIF(BTRIM(v."ipAddress"), '') AS ip
+  activity_views AS (
+    SELECT i."userId", i.uuid, i.id AS activity_id, NULL::int AS discussion_id, counted.views
     FROM public_activities i
-    LEFT JOIN published_discussions d ON d.id = i."discussionId" AND d."userId" = i."userId"
-    JOIN brickd."brickd_Views" v ON v."activityId" = i.id
-    WHERE (i."discussionId" IS NULL OR d.id IS NOT NULL) AND v."isBot" = 0
-      AND v."ipAddress" IS NOT NULL AND ${inWindow(Prisma.sql`v."createdAt"`)}
+    CROSS JOIN LATERAL (
+      SELECT COUNT(DISTINCT BTRIM(v."ipAddress")) AS views
+      FROM brickd."brickd_Views" v
+      WHERE v."activityId" = i.id AND ${qualifyingView}
+    ) counted
+    WHERE i."discussionId" IS NULL AND counted.views > 0
+  ),
+  discussion_ips AS (
+    SELECT i."userId", d.uuid, d.id AS discussion_id, viewers.ip
+    FROM public_activities i
+    JOIN published_discussions d ON d.id = i."discussionId" AND d."userId" = i."userId"
+    CROSS JOIN LATERAL (
+      SELECT DISTINCT BTRIM(v."ipAddress") AS ip
+      FROM brickd."brickd_Views" v
+      WHERE v."activityId" = i.id AND ${qualifyingView}
+    ) viewers
     UNION ALL
-    SELECT i."userId", i.uuid, NULL, i.id, NULLIF(BTRIM(v."ipAddress"), '')
+    SELECT i."userId", i.uuid, i.id, viewers.ip
     FROM published_discussions i
-    JOIN brickd."brickd_DiscussionView" v ON v."discussionId" = i.id
-    WHERE v."isBot" = 0 AND v."ipAddress" IS NOT NULL AND ${inWindow(Prisma.sql`v."createdAt"`)}
+    CROSS JOIN LATERAL (
+      SELECT DISTINCT BTRIM(v."ipAddress") AS ip
+      FROM brickd."brickd_DiscussionView" v
+      WHERE v."discussionId" = i.id AND ${qualifyingView}
+    ) viewers
   ),
   viewed_posts AS (
-    SELECT "userId", uuid, activity_id, discussion_id, COUNT(DISTINCT ip) AS views
-    FROM viewer_ips WHERE ip IS NOT NULL
-    GROUP BY "userId", uuid, activity_id, discussion_id
+    SELECT * FROM activity_views
+    UNION ALL
+    SELECT "userId", uuid, NULL, discussion_id, COUNT(DISTINCT ip) AS views
+    FROM discussion_ips
+    GROUP BY "userId", uuid, discussion_id
   ),
   winners AS (
     SELECT DISTINCT ON ("userId") "userId", activity_id, discussion_id, views

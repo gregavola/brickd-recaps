@@ -273,9 +273,10 @@ const count = (value: number | bigint) => {
   return result;
 };
 
-export type QueryProgress =
+export type QueryProgress = (
   | { status: "started" | "cache-hit"; label: string }
-  | { status: "finished" | "failed"; label: string; durationMs: number };
+  | { status: "finished" | "failed"; label: string; durationMs: number }
+) & { userId?: number };
 
 type QueryReporter = (progress: QueryProgress) => void;
 
@@ -675,6 +676,24 @@ const indexById = <T extends { id: number }>(rows: T[]) =>
   new Map(rows.map((row) => [row.id, row]));
 const present = <T>(value: T | null | undefined): value is T => value != null;
 
+const getSocialStories = async (
+  userIds: number[],
+  onQueryProgress?: QueryReporter,
+) => {
+  const rows: SocialStory[] = [];
+  // Keep each view query within the statement timeout independently of the SQS page size.
+  for (const userId of userIds) {
+    const result = await trackQuery(
+      `Engagement and most-viewed activity (user ${userId})`,
+      () => prisma.$queryRaw<SocialStory[]>(socialStories2026([userId])),
+      onQueryProgress &&
+        ((progress) => onQueryProgress({ ...progress, userId })),
+    );
+    rows.push(...result);
+  }
+  return rows;
+};
+
 export const generateYearInBricks2026 = async (
   userIds: number[],
   onQueryProgress?: QueryReporter,
@@ -688,11 +707,7 @@ export const generateYearInBricks2026 = async (
           prisma.$queryRaw<CollectionStory[]>(collectionStories2026(userIds)),
         onQueryProgress,
       ),
-      trackQuery(
-        "Engagement and most-viewed activity",
-        () => prisma.$queryRaw<SocialStory[]>(socialStories2026(userIds)),
-        onQueryProgress,
-      ),
+      getSocialStories(userIds, onQueryProgress),
       trackQuery(
         "Media rankings",
         () => prisma.$queryRaw<MediaRanking[]>(mediaStories2026(userIds)),
