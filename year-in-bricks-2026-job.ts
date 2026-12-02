@@ -1,9 +1,14 @@
 import { SendMessageCommand } from "@aws-sdk/client-sqs";
 import { Prisma, type brickd_UserRecapReport } from "@prisma/client";
+import { DateTime } from "luxon";
 import prisma from "./db";
 import { uploadUserRecaps } from "./s3";
 import sqs, { USER_RECAP_BATCH_SIZE, USER_RECAP_QUEUE_URL } from "./sqs";
-import { audience2026, yib2026Year } from "./year-in-bricks-2026-sql";
+import {
+  audience2026,
+  reportingWindows2026,
+  yib2026Year,
+} from "./year-in-bricks-2026-sql";
 import {
   generateSingleYearInBricks2026,
   generateYearInBricks2026,
@@ -17,6 +22,32 @@ type Report = Pick<
   "id" | "isYIB" | "yibYear" | "startTime"
 >;
 type Audience = { id: number; totalSets: number; totalMinifigs: number };
+type ReportingWindowLog = {
+  userTimeZone: string;
+  userLocalStart: string | null;
+  userLocalEndExclusive: string | null;
+  prismaUtcStart: string;
+  prismaUtcEndExclusive: string;
+};
+
+const getReportingWindows = async (userIds: number[]) => {
+  const windows = new Map<number, ReportingWindowLog>();
+  if (!userIds.length) return windows;
+
+  const rows = await prisma.$queryRaw<
+    { userId: number; zone: string; starts: Date; ends: Date }[]
+  >(reportingWindows2026(userIds));
+  for (const { userId, zone, starts, ends } of rows) {
+    windows.set(userId, {
+      userTimeZone: zone,
+      userLocalStart: DateTime.fromJSDate(starts, { zone }).toISO(),
+      userLocalEndExclusive: DateTime.fromJSDate(ends, { zone }).toISO(),
+      prismaUtcStart: starts.toISOString(),
+      prismaUtcEndExclusive: ends.toISOString(),
+    });
+  }
+  return windows;
+};
 
 const assert2026Report = (report: Report | null) => {
   if (report?.isYIB !== 1 || report.yibYear !== yib2026Year) {
@@ -176,6 +207,7 @@ const publishYearInBricks2026 = async (
     startedAtMs: number;
     socialQueryMs?: number;
     queriesMs: Record<string, number>;
+    reportingWindow?: ReportingWindowLog;
   },
 ) => {
   const { userId, userUuid, report } = generated;
@@ -250,6 +282,7 @@ const publishYearInBricks2026 = async (
       userTimeZone: report.window.timeZone,
       startDate: report.window.startDate,
       endDateInclusive: report.window.endDateInclusive,
+      ...progress.reportingWindow,
     }),
   );
   return dataUrl;
@@ -283,7 +316,11 @@ export const processYearInBricks2026 = async (
       }),
     );
   };
-  const startUser = (userId: number, userOffset: number | null) => {
+  const startUser = (
+    userId: number,
+    userOffset: number | null,
+    reportingWindow?: ReportingWindowLog,
+  ) => {
     const startedAt = new Date();
     const startedAtMs = performance.now();
     const timings: {
@@ -298,6 +335,7 @@ export const processYearInBricks2026 = async (
         batchStartOffset: offset ?? null,
         userOffset,
         userId,
+        ...reportingWindow,
       }),
     );
     const onQueryProgress = (progress: QueryProgress) => {
@@ -317,6 +355,7 @@ export const processYearInBricks2026 = async (
             userId,
             query: progress.label,
             durationMs: Number(progress.durationMs.toFixed(3)),
+            ...reportingWindow,
           }),
         );
       }
@@ -325,7 +364,8 @@ export const processYearInBricks2026 = async (
   };
   if (userId !== undefined) {
     logUsers([userId], null);
-    const user = startUser(userId, null);
+    const reportingWindow = (await getReportingWindows([userId])).get(userId);
+    const user = startUser(userId, null, reportingWindow);
     const generated = await generateSingleYearInBricks2026(
       userId,
       user.onQueryProgress,
@@ -334,6 +374,7 @@ export const processYearInBricks2026 = async (
       logId,
       startedAt: user.startedAt,
       startedAtMs: user.startedAtMs,
+      reportingWindow,
       ...user.timings,
     });
   }
@@ -381,14 +422,14 @@ export const processYearInBricks2026 = async (
         ({ userOffset }) => userOffset > (log.currentOffset ?? offset - 1),
       );
     const batchEndOffset = offset + audience.length - 1;
-    logUsers(
-      pending.map(({ userId }) => userId),
-      offset,
-    );
+    const pendingUserIds = pending.map(({ userId }) => userId);
+    logUsers(pendingUserIds, offset);
+    const reportingWindows = await getReportingWindows(pendingUserIds);
 
     let communityStats: ReturnType<typeof get2026CommunityStats> | undefined;
     for (const { userId, totalSets, userOffset } of pending) {
-      const progress = startUser(userId, userOffset);
+      const reportingWindow = reportingWindows.get(userId);
+      const progress = startUser(userId, userOffset, reportingWindow);
       communityStats ??= get2026CommunityStats({
         onQueryProgress: progress.onQueryProgress,
       });
@@ -406,6 +447,7 @@ export const processYearInBricks2026 = async (
             userId,
             userOffset,
             reason: "user_not_found",
+            ...reportingWindow,
           }),
         );
         continue;
@@ -422,6 +464,7 @@ export const processYearInBricks2026 = async (
           userOffset,
           startedAt: progress.startedAt,
           startedAtMs: progress.startedAtMs,
+          reportingWindow,
           ...progress.timings,
         },
       );

@@ -27,6 +27,11 @@ const windows = (filter: Prisma.Sql) => Prisma.sql`
 const selectedWindows = (userIds: number[]) =>
   windows(Prisma.sql`u.id IN (${Prisma.join(userIds)})`);
 
+export const reportingWindows2026 = (userIds: number[]) => Prisma.sql`
+  WITH ${selectedWindows(userIds)}
+  SELECT id AS "userId", zone, starts, ends FROM user_windows
+`;
+
 export const audience2026 = Prisma.sql`
   WITH ${windows(Prisma.sql`u."isActive" = 1`)},
   audience AS (

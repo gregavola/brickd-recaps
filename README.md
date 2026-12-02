@@ -47,6 +47,10 @@ Repeat the same invocation to resume a partial queue submission. Set
 `"rebuild": true` in the event to start a fresh run for the saved audience,
 including when a previous attempt still shows as running.
 
+Per-user Lambda logs include `userTimeZone`, `userLocalStart`, and
+`userLocalEndExclusive` with UTC offsets. `prismaUtcStart` and
+`prismaUtcEndExclusive` show the corresponding database query bounds.
+
 ### Community placement
 
 The first request computes community totals and placement and saves them in
