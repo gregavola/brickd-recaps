@@ -61,6 +61,48 @@ const legacyCompletion = Prisma.sql`
   r.item_id IS NULL AND i."buildStatus" = 'BUILT' AND ${inWindow(Prisma.sql`i."builtDate"`)}
 `;
 
+const minimumRankedBuildSeconds = 60;
+const maximumRankedBuildSeconds = 72 * 3600;
+
+const runCompletions = Prisma.sql`
+  run_completions AS (
+    SELECT r."collectionItemId" AS item_id,
+      MAX(r."completedAt") FILTER (WHERE ${inWindow(Prisma.sql`r."completedAt"`)}) AS completed_at
+    FROM owned_items i
+    JOIN brickd."brickd_UserCollectionItemBuildRun" r ON r."collectionItemId" = i.id
+    WHERE r."buildStatus" = 'BUILT' AND r."completedAt" IS NOT NULL
+    GROUP BY r."collectionItemId"
+  )
+`;
+
+const buildTimeTotals = Prisma.sql`
+  timed_builds AS (
+    SELECT i."userId", COALESCE(r."totalDuration", n.duration) AS duration
+    FROM owned_items i
+    JOIN brickd."brickd_UserCollectionItemBuildRun" r ON r."collectionItemId" = i.id
+    LEFT JOIN LATERAL (
+      SELECT SUM(n.duration)::bigint AS duration
+      FROM brickd."brickd_UserCollectionItemNote" n
+      WHERE r."totalDuration" IS NULL AND n."buildRunId" = r.id AND n.duration > 0
+    ) n ON TRUE
+    WHERE r."buildStatus" = 'BUILT' AND ${inWindow(Prisma.sql`r."completedAt"`)}
+    UNION ALL
+    SELECT i."userId", i."totalDuration"
+    FROM owned_items i
+    LEFT JOIN run_completions r ON r.item_id = i.id
+    WHERE ${legacyCompletion}
+  ),
+  time_totals AS (
+    SELECT "userId", SUM(duration)::bigint AS seconds, COUNT(*) AS builds,
+      (SUM(duration) FILTER (
+        WHERE duration BETWEEN ${minimumRankedBuildSeconds} AND ${maximumRankedBuildSeconds}
+      ))::bigint AS ranked_seconds
+    FROM timed_builds
+    WHERE duration > 0
+    GROUP BY "userId"
+  )
+`;
+
 // The item is the primary copy. Its runs are rebuilds of that copy. Additional
 // copies have their own dates; any quantity without detail uses the legacy row.
 const buildEvents = Prisma.sql`
@@ -72,14 +114,7 @@ const buildEvents = Prisma.sql`
     JOIN brickd."brickd_UserCollectionItemChildren" c ON c."collectionItemId" = i.id
     GROUP BY c."collectionItemId"
   ),
-  run_completions AS (
-    SELECT r."collectionItemId" AS item_id,
-      MAX(r."completedAt") FILTER (WHERE ${inWindow(Prisma.sql`r."completedAt"`)}) AS completed_at
-    FROM owned_items i
-    JOIN brickd."brickd_UserCollectionItemBuildRun" r ON r."collectionItemId" = i.id
-    WHERE r."buildStatus" = 'BUILT' AND r."completedAt" IS NOT NULL
-    GROUP BY r."collectionItemId"
-  ),
+  ${runCompletions},
   completed_copies AS (
     SELECT i.id AS item_id, i."userId", i."setId",
       COALESCE(c.built, 0) + CASE
@@ -107,25 +142,19 @@ const buildEvents = Prisma.sql`
 
 // First narrow global builds by the widest possible UTC window, then qualify
 // each completion against its owner's exact boundaries in the shared CTEs.
-const possibleBuildDate = (column: Prisma.Sql) => Prisma.sql`
+const possibleReportingDate = (column: Prisma.Sql) => Prisma.sql`
   ${column} >= ${yib2026Start}::timestamp - INTERVAL '1 day'
   AND ${column} < ${nextYear}::timestamp + INTERVAL '1 day'
 `;
 
-export const community2026 = Prisma.sql`
-  WITH candidate_items AS (
-    SELECT i.id
-    FROM brickd."brickd_UserCollectionItem" i
-    WHERE i."buildStatus" = 'BUILT' AND ${possibleBuildDate(Prisma.sql`i."builtDate"`)}
-    UNION
-    SELECT c."collectionItemId"
-    FROM brickd."brickd_UserCollectionItemChildren" c
-    WHERE c."buildStatus" = 'BUILT' AND ${possibleBuildDate(Prisma.sql`c."builtDate"`)}
-    UNION
-    SELECT r."collectionItemId"
-    FROM brickd."brickd_UserCollectionItemBuildRun" r
-    WHERE r."buildStatus" = 'BUILT' AND ${possibleBuildDate(Prisma.sql`r."completedAt"`)}
-  ),
+const communityRunItems = Prisma.sql`
+  SELECT r."collectionItemId"
+  FROM brickd."brickd_UserCollectionItemBuildRun" r
+  WHERE r."buildStatus" = 'BUILT' AND ${possibleReportingDate(Prisma.sql`r."completedAt"`)}
+`;
+
+const communityBuildItems = (candidates: Prisma.Sql) => Prisma.sql`
+  candidate_items AS (${candidates}),
   ${windows(Prisma.sql`TRUE`)},
   owned_items AS (
     SELECT i.*, w.starts, w.ends
@@ -134,7 +163,21 @@ export const community2026 = Prisma.sql`
     JOIN user_windows w ON w.id = i."userId"
     JOIN brickd."brickd_UserCollection" c ON c.id = i."collectionId"
     WHERE c."isTestingCollection" = 0 AND c."isWishList" = 0 AND c."collectionType" = 'SETS'
-  ),
+  )
+`;
+
+export const community2026 = Prisma.sql`
+  WITH ${communityBuildItems(Prisma.sql`
+    SELECT i.id
+    FROM brickd."brickd_UserCollectionItem" i
+    WHERE i."buildStatus" = 'BUILT' AND ${possibleReportingDate(Prisma.sql`i."builtDate"`)}
+    UNION
+    SELECT c."collectionItemId"
+    FROM brickd."brickd_UserCollectionItemChildren" c
+    WHERE c."buildStatus" = 'BUILT' AND ${possibleReportingDate(Prisma.sql`c."builtDate"`)}
+    UNION
+    ${communityRunItems}
+  `)},
   ${buildEvents},
   ranked AS (
     SELECT "userId", pieces,
@@ -151,18 +194,45 @@ export const community2026 = Prisma.sql`
   GROUP BY pieces, rank, "tiedBuilders", "totalBuilders", "totalPieces"
 `;
 
+export const communityBuildTime2026 = Prisma.sql`
+  WITH ${communityBuildItems(Prisma.sql`
+    SELECT i.id
+    FROM brickd."brickd_UserCollectionItem" i
+    WHERE i."buildStatus" = 'BUILT' AND i."totalDuration" > 0
+      AND ${possibleReportingDate(Prisma.sql`i."builtDate"`)}
+    UNION
+    ${communityRunItems}
+  `)},
+  ${runCompletions},
+  ${buildTimeTotals},
+  ranked AS (
+    SELECT "userId", ranked_seconds AS seconds,
+      RANK() OVER (ORDER BY ranked_seconds DESC) AS rank,
+      COUNT(*) OVER (PARTITION BY ranked_seconds) AS "tiedBuilders",
+      COUNT(*) OVER () AS "totalBuilders"
+    FROM time_totals
+    WHERE ranked_seconds IS NOT NULL
+  )
+  SELECT seconds, rank, "tiedBuilders", "totalBuilders", ARRAY_AGG("userId") AS "builderIds"
+  FROM ranked
+  GROUP BY seconds, rank, "tiedBuilders", "totalBuilders"
+`;
+
 const catalogImage = (column: Prisma.Sql) => Prisma.sql`
   CASE WHEN BTRIM(${column}) ~* '^https://[^[:space:]/?#]+(/[^[:space:]]*)?$'
     AND BTRIM(${column}) !~* '/(empy-set|empty-set|placeholder|no[-_]?image)([._/?#-]|$)'
   THEN BTRIM(${column}) END
 `;
 
-const recentSetArtwork = (sets: Prisma.Sql) => Prisma.sql`
+const recentSetArtwork = (
+  sets: Prisma.Sql,
+  extraColumns: Prisma.Sql = Prisma.empty,
+) => Prisma.sql`
   COALESCE((
     SELECT jsonb_agg(to_jsonb(r) - 'id' - 'sort_at' ORDER BY r.sort_at DESC, r.id)
     FROM (
       SELECT s.id, s.uuid, s."setNumber", s.name, art."setImageUrl",
-        art."customSetImageUrl", recent.sort_at
+        art."customSetImageUrl", recent.sort_at${extraColumns}
       FROM (${sets}) recent
       JOIN brickd."brickd_Set" s ON s.id = recent."setId"
       CROSS JOIN LATERAL (
@@ -176,11 +246,12 @@ const recentSetArtwork = (sets: Prisma.Sql) => Prisma.sql`
   ), '[]'::jsonb)
 `;
 
-const collectionItems = Prisma.sql`
+const collectionItems = (candidateJoin = Prisma.empty) => Prisma.sql`
   items AS (
     SELECT i.*, c."isWishList", w.starts, w.ends
     FROM user_windows w
     JOIN brickd."brickd_UserCollectionItem" i ON i."userId" = w.id
+    ${candidateJoin}
     JOIN brickd."brickd_UserCollection" c ON c.id = i."collectionId"
     WHERE c."isTestingCollection" = 0 AND c."collectionType" = 'SETS'
   ),
@@ -206,7 +277,7 @@ const catalogReleaseYears = (editions: Prisma.Sql) => Prisma.sql`
 
 export const buildStories2026 = (userIds: number[]) => Prisma.sql`
   WITH ${selectedWindows(userIds)},
-  ${collectionItems},
+  ${collectionItems()},
   ${buildEvents},
   recent_built_sets AS (
     SELECT b."userId", b."setId", MAX(b.completed_at) AS completed_at
@@ -214,28 +285,7 @@ export const buildStories2026 = (userIds: number[]) => Prisma.sql`
     WHERE b.copies > 0
     GROUP BY b."userId", b."setId"
   ),
-  timed_builds AS (
-    SELECT i."userId", COALESCE(r."totalDuration", n.duration) AS duration
-    FROM owned_items i
-    JOIN brickd."brickd_UserCollectionItemBuildRun" r ON r."collectionItemId" = i.id
-    LEFT JOIN LATERAL (
-      SELECT SUM(n.duration)::bigint AS duration
-      FROM brickd."brickd_UserCollectionItemNote" n
-      WHERE r."totalDuration" IS NULL AND n."buildRunId" = r.id AND n.duration > 0
-    ) n ON TRUE
-    WHERE r."buildStatus" = 'BUILT' AND ${inWindow(Prisma.sql`r."completedAt"`)}
-    UNION ALL
-    SELECT i."userId", i."totalDuration"
-    FROM owned_items i
-    LEFT JOIN run_completions r ON r.item_id = i.id
-    WHERE ${legacyCompletion}
-  ),
-  time_totals AS (
-    SELECT "userId", SUM(duration)::bigint AS seconds, COUNT(*) AS builds
-    FROM timed_builds
-    WHERE duration > 0
-    GROUP BY "userId"
-  )
+  ${buildTimeTotals}
   SELECT w.id, w.uuid, w."userName", w.avatar, w.zone,
     (
       SELECT COUNT(*) FROM brickd."brickd_UserCollectionItem" i
@@ -245,7 +295,7 @@ export const buildStories2026 = (userIds: number[]) => Prisma.sql`
     ${recentSetArtwork(Prisma.sql`
       SELECT "setId", completed_at AS sort_at FROM recent_built_sets WHERE "userId" = w.id
     `)} AS "builtSets",
-    t.seconds, t.builds,
+    t.seconds, t.builds, t.ranked_seconds AS "rankedSeconds",
     ${catalogReleaseYears(Prisma.sql`
       SELECT "setId" FROM recent_built_sets WHERE "userId" = w.id
     `)} AS "builtEditions"
@@ -255,9 +305,7 @@ export const buildStories2026 = (userIds: number[]) => Prisma.sql`
   ORDER BY w.id
 `;
 
-export const collectionChanges2026 = (userIds: number[]) => Prisma.sql`
-  WITH ${selectedWindows(userIds)},
-  ${collectionItems},
+const collectionMoves = Prisma.sql`
   moves AS (
     SELECT i.id AS item_id,
       MIN(m."createdAt") AS first_move,
@@ -271,18 +319,21 @@ export const collectionChanges2026 = (userIds: number[]) => Prisma.sql`
         WHERE src."isWishList" = 0 AND dst."isWishList" = 1
           AND dst."isTestingCollection" = 0 AND ${inWindow(Prisma.sql`m."createdAt"`)}
       ) AS wished_at,
-      BOOL_OR(
-        (m.reason = 'USERWISHLIST' OR (src."isWishList" = 1 AND dst."isWishList" = 0))
-        AND COALESCE(src."isTestingCollection", 0) = 0 AND COALESCE(dst."isTestingCollection", 0) = 0
-        AND ${inWindow(Prisma.sql`m."createdAt"`)}
-      ) AS acquired_in_window
+      MAX(m."createdAt") FILTER (
+        WHERE (m.reason = 'USERWISHLIST' OR (src."isWishList" = 1 AND dst."isWishList" = 0))
+          AND COALESCE(src."isTestingCollection", 0) = 0 AND COALESCE(dst."isTestingCollection", 0) = 0
+          AND ${inWindow(Prisma.sql`m."createdAt"`)}
+      ) AS acquired_at
     FROM items i
     JOIN brickd."brickd_MoveAuditLog" m ON m."collectionItemId" = i.id
     LEFT JOIN brickd."brickd_UserCollection" src ON src.id = m."oldCollectionId"
     LEFT JOIN brickd."brickd_UserCollection" dst ON dst.id = m."newCollectionId"
     WHERE m."collectionType" = 'SETS'
     GROUP BY i.id
-  ),
+  )
+`;
+
+const addedSetCopyDates = Prisma.sql`
   copy_dates AS (
     SELECT i.id AS item_id, i."userId", i."setId", i.starts, i.ends, i."locationId",
       COALESCE(m.entered_owned_at, i."addedAt",
@@ -301,7 +352,37 @@ export const collectionChanges2026 = (userIds: number[]) => Prisma.sql`
       c."createdAt", c."purchaseDate", 1
     FROM owned_items i
     JOIN brickd."brickd_UserCollectionItemChildren" c ON c."collectionItemId" = i.id
+  )
+`;
+
+export const communitySetAdditions2026 = Prisma.sql`
+  WITH candidate_items AS (
+    SELECT i.id
+    FROM brickd."brickd_UserCollectionItem" i
+    WHERE ${possibleReportingDate(Prisma.sql`COALESCE(i."addedAt", i."createdAt")`)}
+    UNION
+    SELECT m."collectionItemId"
+    FROM brickd."brickd_MoveAuditLog" m
+    WHERE m."collectionType" = 'SETS' AND ${possibleReportingDate(Prisma.sql`m."createdAt"`)}
+    UNION
+    SELECT c."collectionItemId"
+    FROM brickd."brickd_UserCollectionItemChildren" c
+    WHERE ${possibleReportingDate(Prisma.sql`c."createdAt"`)}
   ),
+  ${windows(Prisma.sql`TRUE`)},
+  ${collectionItems(Prisma.sql`JOIN candidate_items candidate ON candidate.id = i.id`)},
+  ${collectionMoves},
+  ${addedSetCopyDates}
+  SELECT COALESCE(SUM(i.copies), 0)::bigint AS "totalSetsAdded"
+  FROM copy_dates i
+  WHERE i.copies > 0 AND ${inWindow(Prisma.sql`i.added_at`)}
+`;
+
+export const collectionChanges2026 = (userIds: number[]) => Prisma.sql`
+  WITH ${selectedWindows(userIds)},
+  ${collectionItems()},
+  ${collectionMoves},
+  ${addedSetCopyDates},
   added_sets AS (
     SELECT i."userId", i."setId", SUM(i.copies)::bigint AS copies
     FROM copy_dates i
@@ -326,19 +407,59 @@ export const collectionChanges2026 = (userIds: number[]) => Prisma.sql`
     SELECT "userId", COUNT(*) AS adds FROM wishlist_additions
     GROUP BY "userId"
   ),
-  acquisition_items AS (
-    SELECT w.id AS "userId", d."collectionItemId"
+  acquisition_events AS (
+    SELECT w.id AS "userId", d."collectionItemId", d."createdAt" AS acquired_at
     FROM user_windows w
     JOIN brickd."brickd_DeleteCollectionItemLog" d ON d."userId" = w.id
     WHERE d.reason = 'WISHLIST' AND d."createdAt" >= w.starts AND d."createdAt" < w.ends
-    UNION
-    SELECT i."userId", m.item_id
+    UNION ALL
+    SELECT i."userId", m.item_id, m.acquired_at
     FROM items i
     JOIN moves m ON m.item_id = i.id
-    WHERE m.acquired_in_window
+    WHERE m.acquired_at IS NOT NULL
+  ),
+  acquisition_items AS (
+    SELECT "userId", "collectionItemId", MAX(acquired_at) AS acquired_at
+    FROM acquisition_events
+    GROUP BY "userId", "collectionItemId"
   ),
   acquisitions AS (
     SELECT "userId", COUNT(*) AS acquired FROM acquisition_items GROUP BY "userId"
+  ),
+  -- Adding an owned copy can delete the wishlist row and log only its old ID.
+  -- The same add request creates a new item and may post collection-add activity.
+  recovered_acquisitions AS (
+    SELECT a."userId", matched."setId", a.acquired_at
+    FROM acquisition_items a
+    CROSS JOIN LATERAL (
+      SELECT MIN(candidate."setId") AS "setId"
+      FROM (
+        SELECT i."setId"
+        FROM owned_items i
+        WHERE i."userId" = a."userId"
+          AND i."createdAt" BETWEEN a.acquired_at AND a.acquired_at + INTERVAL '10 seconds'
+        UNION
+        SELECT i."setId"
+        FROM brickd."brickd_UserActivity" p
+        JOIN owned_items i ON i.id = p."collectionItemId" AND i."userId" = p."userId"
+        WHERE p."userId" = a."userId" AND p."activityType" = 'ADDLIST'
+          AND p."createdAt" BETWEEN a.acquired_at AND a.acquired_at + INTERVAL '10 seconds'
+      ) candidate
+      HAVING COUNT(*) = 1
+    ) matched
+    WHERE NOT EXISTS (
+      SELECT 1 FROM brickd."brickd_UserCollectionItem" original WHERE original.id = a."collectionItemId"
+    )
+  ),
+  wishlist_card_events AS (
+    SELECT "userId", "setId", added_at AS event_at
+    FROM wishlist_additions
+    UNION ALL
+    SELECT a."userId", i."setId", a.acquired_at
+    FROM acquisition_items a
+    JOIN items i ON i.id = a."collectionItemId" AND i."userId" = a."userId"
+    UNION ALL
+    SELECT "userId", "setId", acquired_at FROM recovered_acquisitions
   ),
   location_counts AS (
     SELECT i."userId", i."locationId", SUM(i.copies)::bigint AS count
@@ -350,11 +471,17 @@ export const collectionChanges2026 = (userIds: number[]) => Prisma.sql`
   SELECT w.id,
     COALESCE((SELECT SUM(a.copies) FROM added_sets a WHERE a."userId" = w.id), 0)::bigint AS "addedToList",
     COALESCE(wa.adds, 0)::bigint AS "setsAdded", COALESCE(ac.acquired, 0)::bigint AS "setsAcquired",
-    ${recentSetArtwork(Prisma.sql`
-      SELECT "setId", MAX(added_at) AS sort_at
-      FROM wishlist_additions WHERE "userId" = w.id
-      GROUP BY "setId"
-    `)} AS "wishlistAddedSets",
+    ${recentSetArtwork(
+      Prisma.sql`
+        SELECT "setId", MAX(event_at) AS sort_at
+        FROM wishlist_card_events WHERE "userId" = w.id
+        GROUP BY "setId"
+      `,
+      Prisma.sql`, EXISTS (
+        SELECT 1 FROM items i
+        WHERE i."userId" = w.id AND i."setId" = recent."setId" AND i."isWishList" = 1
+      ) AS "isPending"`,
+    )} AS "wishlistAddedSets",
     COALESCE((
       SELECT jsonb_agg(to_jsonb(r) - 'id' ORDER BY r.count DESC, r.id)
       FROM (

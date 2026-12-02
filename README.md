@@ -28,6 +28,8 @@ per mapped parent, and each entry uses the parent theme's name.
 by their lifetime non-bot views.
 See the [build timeline contract](docs/year-in-bricks-2026-build-timeline.md) for
 the `buildTimeline` story.
+See the [build time contract](docs/year-in-bricks-2026-build-time.md) for
+`numbers.buildTime.placement`.
 See the [badges contract](docs/year-in-bricks-2026-badges.md) for the
 `badges` story.
 See the [minifigures contract](docs/year-in-bricks-2026-minifigures.md) for
@@ -71,7 +73,7 @@ Per-user Lambda logs include `userTimeZone`, `userLocalStart`, and
 ### Community placement
 
 The first request computes community totals and placement and saves them in
-Redis at `global-yib-stats:2026:v1`. CLI and Lambda runs share that snapshot.
+Redis at `global-yib-stats:2026:v3`. CLI and Lambda runs share that snapshot.
 If you generated a preview during the year, refresh community placement before
 publishing the final batch, after the reporting window has closed in all time zones.
 

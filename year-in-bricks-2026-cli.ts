@@ -79,7 +79,7 @@ const run = async () => {
       onQueryProgress: printQueryProgress,
     });
     process.stdout.write(
-      `Cached ${stats.totalPieces} pieces across ${stats.totalBuilders} builders\n`,
+      `Cached ${stats.totalPieces} pieces across ${stats.pieces.totalBuilders} builders\n`,
     );
     return;
   }

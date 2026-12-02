@@ -12,6 +12,8 @@ import {
   buildStories2026,
   collectionChanges2026,
   community2026,
+  communityBuildTime2026,
+  communitySetAdditions2026,
   mediaStories2026,
   minifigStories2026,
   socialStories2026,
@@ -220,6 +222,7 @@ type BuildStory = {
   piecesBuilt: bigint;
   builtSets: SetArtwork[];
   seconds: bigint | null;
+  rankedSeconds: bigint | null;
   builds: bigint | null;
   builtEditions: ReleaseEdition[];
 };
@@ -228,7 +231,7 @@ type CollectionChanges = {
   addedToList: bigint;
   setsAdded: bigint;
   setsAcquired: bigint;
-  wishlistAddedSets: SetArtwork[];
+  wishlistAddedSets: (SetArtwork & { isPending: boolean })[];
   locations: Location[];
   addedEditions: ReleaseEdition[];
 };
@@ -272,19 +275,24 @@ type CommunityRank = {
   tiedBuilders: number;
   totalBuilders: number;
 };
-type CommunityRow = {
-  pieces: bigint;
+type CommunityRankRow = {
   rank: bigint;
   tiedBuilders: bigint;
   totalBuilders: bigint;
-  totalPieces: bigint;
   builderIds: number[];
+};
+type CommunityRow = CommunityRankRow & { pieces: bigint; totalPieces: bigint };
+type CommunityBuildTimeRow = CommunityRankRow & { seconds: bigint };
+type CommunityRanking = {
+  totalBuilders: number;
+  ranks: Record<string, [rank: number, tiedBuilders: number]>;
+  valuesByUser: Record<number, number>;
 };
 type CommunityStats2026 = {
   totalPieces: number;
-  totalBuilders: number;
-  ranks: Record<string, [rank: number, tiedBuilders: number]>;
-  piecesByUser: Record<number, number>;
+  totalSetsAdded: number;
+  pieces: CommunityRanking;
+  buildTime: CommunityRanking;
 };
 
 const count = (value: number | bigint) => {
@@ -328,30 +336,69 @@ const trackQuery = async <T>(
   }
 };
 
-const queryCommunityStats = async (
-  onQueryProgress?: QueryReporter,
-): Promise<CommunityStats2026> => {
-  const rows = await trackQuery(
-    "Community totals and placement",
-    () => prisma.$queryRaw<CommunityRow[]>(community2026),
-    onQueryProgress,
-  );
-  const piecesByUser: CommunityStats2026["piecesByUser"] = {};
-  const ranks: CommunityStats2026["ranks"] = {};
+const rankCommunityTotals = <Row extends CommunityRankRow>(
+  rows: Row[],
+  getTotal: (row: Row) => bigint,
+): CommunityRanking => {
+  const valuesByUser: CommunityRanking["valuesByUser"] = {};
+  const ranks: CommunityRanking["ranks"] = {};
   for (const row of rows) {
-    const pieces = count(row.pieces);
-    ranks[pieces] = [count(row.rank), count(row.tiedBuilders)];
-    for (const userId of row.builderIds) piecesByUser[userId] = pieces;
+    const total = count(getTotal(row));
+    ranks[total] = [count(row.rank), count(row.tiedBuilders)];
+    for (const userId of row.builderIds) valuesByUser[userId] = total;
   }
   return {
-    totalPieces: count(rows[0]?.totalPieces ?? 0),
     totalBuilders: count(rows[0]?.totalBuilders ?? 0),
     ranks,
-    piecesByUser,
+    valuesByUser,
   };
 };
 
-const communityKey = "global-yib-stats:2026:v1";
+const communityRankFor = (
+  ranking: CommunityRanking,
+  userId: number,
+  total: number,
+): CommunityRank | undefined => {
+  // A preview may be generated after the cached community snapshot.
+  if (ranking.valuesByUser[userId] !== total) return undefined;
+  const placement = ranking.ranks[total];
+  if (!placement) return undefined;
+  const [rank, tiedBuilders] = placement;
+  return { rank, tiedBuilders, totalBuilders: ranking.totalBuilders };
+};
+
+const queryCommunityStats = async (
+  onQueryProgress?: QueryReporter,
+): Promise<CommunityStats2026> => {
+  const [rows, additions, buildTimeRows] = await Promise.all([
+    trackQuery(
+      "Community totals and placement",
+      () => prisma.$queryRaw<CommunityRow[]>(community2026),
+      onQueryProgress,
+    ),
+    trackQuery(
+      "Community sets added",
+      () =>
+        prisma.$queryRaw<{ totalSetsAdded: bigint }[]>(
+          communitySetAdditions2026,
+        ),
+      onQueryProgress,
+    ),
+    trackQuery(
+      "Community build duration placement",
+      () => prisma.$queryRaw<CommunityBuildTimeRow[]>(communityBuildTime2026),
+      onQueryProgress,
+    ),
+  ]);
+  return {
+    totalPieces: count(rows[0]?.totalPieces ?? 0),
+    totalSetsAdded: count(additions[0]?.totalSetsAdded ?? 0),
+    pieces: rankCommunityTotals(rows, (row) => row.pieces),
+    buildTime: rankCommunityTotals(buildTimeRows, (row) => row.seconds),
+  };
+};
+
+const communityKey = "global-yib-stats:2026:v3";
 const communityLock = `${communityKey}:lock`;
 
 const loadCommunityStats = async (
@@ -896,17 +943,26 @@ export const generateYearInBricks2026 = async (
       throw new Error(`User ${row.id} has no username for Year in Bricks`);
 
     const piecesBuilt = count(row.piecesBuilt);
-    // A preview can precede the final cache refresh. Show placement only for
-    // users whose current personal total matches their cached builder total.
-    const placement =
-      community.piecesByUser[row.id] === piecesBuilt
-        ? community.ranks[piecesBuilt]
-        : undefined;
-    const piecesBuiltRank: CommunityRank | undefined = placement
+    const piecesBuiltRank = communityRankFor(
+      community.pieces,
+      row.id,
+      piecesBuilt,
+    );
+    const buildSeconds = count(row.seconds ?? 0);
+    const rankedBuildSeconds = count(row.rankedSeconds ?? 0);
+    const buildTimeRank = communityRankFor(
+      community.buildTime,
+      row.id,
+      rankedBuildSeconds,
+    );
+    const buildTimePlacement = buildTimeRank
       ? {
-          rank: placement[0],
-          tiedBuilders: placement[1],
-          totalBuilders: community.totalBuilders,
+          ...buildTimeRank,
+          rankedSeconds: rankedBuildSeconds,
+          topPercent: Math.ceil(
+            ((buildTimeRank.rank - 1 + buildTimeRank.tiedBuilders) * 100) /
+              buildTimeRank.totalBuilders,
+          ),
         }
       : undefined;
 
@@ -955,11 +1011,19 @@ export const generateYearInBricks2026 = async (
           setsBuilt: count(row.setsBuilt),
           piecesBuilt,
           builtSets: setCardsWithArtwork(row.builtSets),
-          global: { totalPieces: community.totalPieces, piecesBuiltRank },
+          global: {
+            totalPieces: community.totalPieces,
+            totalSetsAdded: community.totalSetsAdded,
+            piecesBuiltRank,
+          },
           buildTime:
             row.builds === null
               ? null
-              : { sum: count(row.seconds), total: count(row.builds) },
+              : {
+                  sum: buildSeconds,
+                  total: count(row.builds),
+                  placement: buildTimePlacement,
+                },
         },
         engagement: social
           ? { likes: count(social.likes), comments: count(social.comments) }
@@ -972,7 +1036,12 @@ export const generateYearInBricks2026 = async (
         wishlist: {
           setsAdded: count(row.changes?.setsAdded ?? 0),
           setsAcquired: count(row.changes?.setsAcquired ?? 0),
-          addedSets: setCardsWithArtwork(row.changes?.wishlistAddedSets ?? []),
+          addedSets: (row.changes?.wishlistAddedSets ?? [])
+            .map((set) => ({
+              ...catalogArtwork(set),
+              isPending: set.isPending,
+            }))
+            .filter(({ setImageUrl }) => setImageUrl),
         },
         places: {
           locations: (row.changes?.locations ?? []).map((location) => ({

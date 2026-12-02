@@ -77,21 +77,29 @@
       }
     ],
     "global": {
-      "totalPieces": 165236291,
+      "totalPieces": 166504779,
+      "totalSetsAdded": 315238,
       "piecesBuiltRank": {
-        "rank": 696,
+        "rank": 702,
         "tiedBuilders": 1,
-        "totalBuilders": 6780
+        "totalBuilders": 6812
       }
     },
     "buildTime": {
       "sum": 401700,
-      "total": 39
+      "total": 39,
+      "placement": {
+        "rank": 93,
+        "tiedBuilders": 1,
+        "totalBuilders": 1261,
+        "rankedSeconds": 401700,
+        "topPercent": 8
+      }
     }
   },
   "engagement": {
-    "likes": 26322,
-    "comments": 4798
+    "likes": 26325,
+    "comments": 4799
   },
   "mostViewedActivity": {
     "uuid": "9d99511a-95cd-42bc-aaf5-272e39b95fc9",
@@ -124,7 +132,71 @@
         "uuid": "7b932bbe-3d82-4cf2-ab32-1ae08326ee13",
         "setNumber": "75467-1",
         "name": "A New Hope Movie Poster",
-        "setImageUrl": "https://cdn.rebrickable.com/media/sets/75467-1/183159.jpg"
+        "setImageUrl": "https://cdn.rebrickable.com/media/sets/75467-1/183159.jpg",
+        "isPending": true
+      },
+      {
+        "uuid": "df60e3f6-a287-4c0c-9117-ba89e263e2ef",
+        "setNumber": "21067-1",
+        "name": "Tower Bridge",
+        "setImageUrl": "https://d1vkkzx0dvroko.cloudfront.net/21067-1/main.jpg",
+        "isPending": false
+      },
+      {
+        "uuid": "84dec638-ea9e-4bbd-9e5d-65a73a1c76db",
+        "setNumber": "21371-1",
+        "name": "Wallace & Gromit",
+        "setImageUrl": "https://d1vkkzx0dvroko.cloudfront.net/21371-1/main.jpg",
+        "isPending": false
+      },
+      {
+        "uuid": "4441dfca-cb6b-4ace-8ebe-1f467b161737",
+        "setNumber": "72051-1",
+        "name": "Donkey Kong Arcade",
+        "setImageUrl": "https://d1vkkzx0dvroko.cloudfront.net/72051-1/main.jpg",
+        "isPending": false
+      },
+      {
+        "uuid": "f6d42ed3-ff4e-47ed-9d6e-a344861f99c3",
+        "setNumber": "31221-1",
+        "name": "Gustav Klimt – The Kiss",
+        "setImageUrl": "https://d1vkkzx0dvroko.cloudfront.net/31221-1/main.jpg",
+        "isPending": false
+      },
+      {
+        "uuid": "814063f1-90ca-4524-85b6-077561103754",
+        "setNumber": "21370-1",
+        "name": "E.T. the Extra-Terrestrial",
+        "setImageUrl": "https://d1vkkzx0dvroko.cloudfront.net/21370-1/main.jpg",
+        "isPending": false
+      },
+      {
+        "uuid": "4f3ddeba-69e8-48e0-8370-6b761a420615",
+        "setNumber": "75461-1",
+        "name": "Up-Scaled Darth Vader Minifigure",
+        "setImageUrl": "https://d1vkkzx0dvroko.cloudfront.net/75461-1/main.jpg",
+        "isPending": false
+      },
+      {
+        "uuid": "4cf4ec81-1ed3-437f-9089-fe5b24670aaf",
+        "setNumber": "21368-1",
+        "name": "Peanuts: Snoopy's Doghouse",
+        "setImageUrl": "https://d1vkkzx0dvroko.cloudfront.net/21368-1/main.jpg",
+        "isPending": false
+      },
+      {
+        "uuid": "d4d11d10-516a-4d8b-aa93-befcb1c099f1",
+        "setNumber": "40921-1",
+        "name": "Up-Scaled Blue Astronaut Minifigure",
+        "setImageUrl": "https://d1vkkzx0dvroko.cloudfront.net/40921-1/main.jpg",
+        "isPending": false
+      },
+      {
+        "uuid": "472d2c16-8a30-4ca9-84fc-4cdd7f0252e4",
+        "setNumber": "40878-1",
+        "name": "Teenage Mutant Ninja Turtles Figures",
+        "setImageUrl": "https://d1vkkzx0dvroko.cloudfront.net/40878-1/main.jpg",
+        "isPending": false
       }
     ]
   },
