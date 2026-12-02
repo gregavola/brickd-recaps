@@ -1708,6 +1708,15 @@ export const sendLoopsEvent = async ({
   return data;
 };
 
+const sendYearInBricksEmailEvent = (userId: string, year: number) =>
+  sendLoopsEvent({
+    userId,
+    eventName: `yib-${year}`,
+    properties: {
+      url: `https://getbrickd.com/year-in-bricks/${year}`,
+    },
+  });
+
 const getMissingMonthlyRecapAudience = async ({
   reportId,
   userIds,
@@ -1939,10 +1948,11 @@ export const kickOffTasks = async ({
   const chunks = chunk(dataInsert, 300);
 
   for await (const [index, dataChunk] of chunks.entries()) {
-    const insertResult =
-      await prisma.brickd_UserRecapReportAudience.createMany({
+    const insertResult = await prisma.brickd_UserRecapReportAudience.createMany(
+      {
         data: dataChunk,
-      });
+      },
+    );
 
     console.log(
       `Inserted audience chunk ${index + 1}/${chunks.length}: ${insertResult.count} records`,
@@ -2290,6 +2300,7 @@ export const sendEmails = async ({
   }
 
   const { isYIB } = data;
+  const emailYear = data.yibYear ?? new Date().getUTCFullYear();
 
   await prisma.brickd_UserRecapReport.update({
     data: {
@@ -2391,13 +2402,7 @@ export const sendEmails = async ({
         }
       } else {
         if (isYIB === 1) {
-          const results = await sendLoopsEvent({
-            userId: user.uuid,
-            eventName: "yib-2025",
-            properties: {
-              url: `https://getbrickd.com/year-in-bricks/2025`,
-            },
-          });
+          const results = await sendYearInBricksEmailEvent(user.uuid, emailYear);
 
           if (results && results.success) {
             await prisma.brickd_YearInBrickUser.updateMany({
@@ -2620,6 +2625,7 @@ export const sendSingleEmails = async ({
   }
 
   const { isYIB } = data;
+  const emailYear = data.yibYear ?? new Date().getUTCFullYear();
 
   await prisma.brickd_UserRecapReport.update({
     data: {
@@ -2718,13 +2724,7 @@ export const sendSingleEmails = async ({
         }
       } else {
         if (isYIB === 1) {
-          const results = await sendLoopsEvent({
-            userId: user.uuid,
-            eventName: "yib-2025",
-            properties: {
-              url: `https://getbrickd.com/year-in-bricks/2025`,
-            },
-          });
+          const results = await sendYearInBricksEmailEvent(user.uuid, emailYear);
 
           if (results && results.success) {
             await prisma.brickd_YearInBrickUser.updateMany({
@@ -3283,9 +3283,10 @@ export const processRecap = async ({
 
   const dateKey = startDate.format("MM_YY");
   const batchStartOffset = normalizedOffset;
-  const batchEndOffset = normalizedOffset !== null
-    ? normalizedOffset + Math.max(results.length - 1, 0)
-    : null;
+  const batchEndOffset =
+    normalizedOffset !== null
+      ? normalizedOffset + Math.max(results.length - 1, 0)
+      : null;
 
   console.log(`REPORT DATE: ${dateKey}`);
 
@@ -3662,7 +3663,6 @@ export const processYearInBricks = async ({
         },
       });
     }
-
   }
 
   masterEndTime = performance.now();
