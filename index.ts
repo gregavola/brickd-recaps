@@ -1881,6 +1881,10 @@ export const kickOffTasks = async ({
     where: { id: reportId },
   });
 
+  console.log("=== DATA ===");
+
+  console.log(JSON.stringify(data));
+
   if (!data) {
     throw new Error(`Invalid Report found for ${reportId}`);
   }
@@ -2402,7 +2406,10 @@ export const sendEmails = async ({
         }
       } else {
         if (isYIB === 1) {
-          const results = await sendYearInBricksEmailEvent(user.uuid, emailYear);
+          const results = await sendYearInBricksEmailEvent(
+            user.uuid,
+            emailYear,
+          );
 
           if (results && results.success) {
             await prisma.brickd_YearInBrickUser.updateMany({
@@ -2724,7 +2731,10 @@ export const sendSingleEmails = async ({
         }
       } else {
         if (isYIB === 1) {
-          const results = await sendYearInBricksEmailEvent(user.uuid, emailYear);
+          const results = await sendYearInBricksEmailEvent(
+            user.uuid,
+            emailYear,
+          );
 
           if (results && results.success) {
             await prisma.brickd_YearInBrickUser.updateMany({

@@ -43,7 +43,8 @@ The SQS worker publishes to `brickd-yib/2026/<user-uuid>.json` and records the
 URL in `brickd_YearInBrickUser`. The batch includes active users with at least
 two set entries or five minifig entries in their local 2026 reporting window.
 Repeat the same invocation to resume a partial queue submission. Set
-`"rebuild": true` in the event to regenerate a completed or failed run.
+`"rebuild": true` in the event to start a fresh run for the saved audience,
+including when a previous attempt still shows as running.
 
 ### Community placement
 
