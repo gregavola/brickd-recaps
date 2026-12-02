@@ -13,6 +13,7 @@ import {
   collectionChanges2026,
   community2026,
   mediaStories2026,
+  minifigStories2026,
   socialStories2026,
   themeStories2026,
   yib2026End,
@@ -227,6 +228,7 @@ type CollectionChanges = {
   addedToList: bigint;
   setsAdded: bigint;
   setsAcquired: bigint;
+  wishlistAddedSets: SetArtwork[];
   locations: Location[];
   addedEditions: ReleaseEdition[];
 };
@@ -240,6 +242,19 @@ type SocialStory = {
   views: bigint | null;
 };
 type MediaRanking = { userId: number; mediaId: number; views: bigint };
+type MinifigStory = {
+  id: number;
+  totalAdded: bigint;
+  uniqueAdded: bigint;
+  exclusiveAdded: bigint;
+  recentMinifigures: {
+    uuid: string;
+    figureNumber: string;
+    name: string;
+    quantityAdded: number;
+    figureImageUrl: string | null;
+  }[];
+};
 type BadgeStory = {
   id: number;
   count: bigint;
@@ -470,6 +485,9 @@ const catalogArtwork = (set: SetArtwork) => {
     setImageUrl: customImage ? customImageUrl : webUrl(set.setImageUrl),
   };
 };
+
+const setCardsWithArtwork = (sets: SetArtwork[]) =>
+  sets.map(catalogArtwork).filter(({ setImageUrl }) => setImageUrl);
 
 const catalogSet = (set: CatalogSet | null | undefined) => {
   if (!set) return undefined;
@@ -741,6 +759,7 @@ export const generateYearInBricks2026 = async (
     themeRows,
     socialRows,
     mediaRows,
+    minifigRows,
     badgeRows,
     community,
   ] = await Promise.all([
@@ -764,6 +783,11 @@ export const generateYearInBricks2026 = async (
     trackQuery(
       "Media rankings",
       () => prisma.$queryRaw<MediaRanking[]>(mediaStories2026(userIds)),
+      onQueryProgress,
+    ),
+    trackQuery(
+      "Minifigures added",
+      () => prisma.$queryRaw<MinifigStory[]>(minifigStories2026(userIds)),
       onQueryProgress,
     ),
     trackQuery(
@@ -849,6 +873,7 @@ export const generateYearInBricks2026 = async (
   const discussionsById = indexById(discussions);
   const mediaById = indexById(media);
   const socialById = indexById(socialRows);
+  const minifigsById = indexById(minifigRows);
   const badgesById = indexById(badgeRows);
   const mediaByUser = new Map<number, ReturnType<typeof mediaPost>[]>();
   for (const row of mediaRows) {
@@ -861,6 +886,7 @@ export const generateYearInBricks2026 = async (
 
   return collectionRows.map((row) => {
     const social = socialById.get(row.id);
+    const minifigures = minifigsById.get(row.id);
     const badges = badgesById.get(row.id);
     const discussion = discussionsById.get(social?.discussionId);
     const activity = activitiesById.get(social?.activityId);
@@ -928,9 +954,7 @@ export const generateYearInBricks2026 = async (
           addedToList: count(row.changes?.addedToList ?? 0),
           setsBuilt: count(row.setsBuilt),
           piecesBuilt,
-          builtSets: row.builtSets
-            .map(catalogArtwork)
-            .filter(({ setImageUrl }) => setImageUrl),
+          builtSets: setCardsWithArtwork(row.builtSets),
           global: { totalPieces: community.totalPieces, piecesBuiltRank },
           buildTime:
             row.builds === null
@@ -948,6 +972,7 @@ export const generateYearInBricks2026 = async (
         wishlist: {
           setsAdded: count(row.changes?.setsAdded ?? 0),
           setsAcquired: count(row.changes?.setsAcquired ?? 0),
+          addedSets: setCardsWithArtwork(row.changes?.wishlistAddedSets ?? []),
         },
         places: {
           locations: (row.changes?.locations ?? []).map((location) => ({
@@ -964,6 +989,20 @@ export const generateYearInBricks2026 = async (
           })),
         },
         media: { topPosts: mediaByUser.get(row.id) ?? [] },
+        minifigures: {
+          totalAdded: count(minifigures?.totalAdded ?? 0),
+          uniqueAdded: count(minifigures?.uniqueAdded ?? 0),
+          exclusiveAdded: count(minifigures?.exclusiveAdded ?? 0),
+          recentMinifigures: (minifigures?.recentMinifigures ?? []).map(
+            (minifig) => ({
+              uuid: minifig.uuid,
+              figureNumber: minifig.figureNumber,
+              name: label(minifig.name) ?? minifig.figureNumber,
+              quantityAdded: count(minifig.quantityAdded),
+              figureImageUrl: webUrl(minifig.figureImageUrl),
+            }),
+          ),
+        },
         badges: {
           count: count(badges?.count ?? 0),
           challengeCount: count(badges?.challengeCount ?? 0),

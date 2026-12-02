@@ -157,6 +157,25 @@ const catalogImage = (column: Prisma.Sql) => Prisma.sql`
   THEN BTRIM(${column}) END
 `;
 
+const recentSetArtwork = (sets: Prisma.Sql) => Prisma.sql`
+  COALESCE((
+    SELECT jsonb_agg(to_jsonb(r) - 'id' - 'sort_at' ORDER BY r.sort_at DESC, r.id)
+    FROM (
+      SELECT s.id, s.uuid, s."setNumber", s.name, art."setImageUrl",
+        art."customSetImageUrl", recent.sort_at
+      FROM (${sets}) recent
+      JOIN brickd."brickd_Set" s ON s.id = recent."setId"
+      CROSS JOIN LATERAL (
+        SELECT
+          ${catalogImage(Prisma.sql`s."setImageUrl"`)} AS "setImageUrl",
+          ${catalogImage(Prisma.sql`s."customSetImageUrl"`)} AS "customSetImageUrl"
+      ) art
+      WHERE art."setImageUrl" IS NOT NULL OR art."customSetImageUrl" IS NOT NULL
+      ORDER BY recent.sort_at DESC, s.id LIMIT 10
+    ) r
+  ), '[]'::jsonb)
+`;
+
 const collectionItems = Prisma.sql`
   items AS (
     SELECT i.*, c."isWishList", w.starts, w.ends
@@ -223,23 +242,9 @@ export const buildStories2026 = (userIds: number[]) => Prisma.sql`
       WHERE i."userId" = w.id AND i."createdAt" >= w.starts AND i."createdAt" < w.ends
     )::int AS "itemCount",
     COALESCE(b.sets, 0)::bigint AS "setsBuilt", COALESCE(b.pieces, 0)::bigint AS "piecesBuilt",
-    COALESCE((
-      SELECT jsonb_agg(to_jsonb(r) - 'id' - 'completed_at' ORDER BY r.completed_at DESC, r.id)
-      FROM (
-        SELECT s.id, s.uuid, s."setNumber", s.name, art."setImageUrl",
-          art."customSetImageUrl", recent.completed_at
-        FROM recent_built_sets recent
-        JOIN brickd."brickd_Set" s ON s.id = recent."setId"
-        CROSS JOIN LATERAL (
-          SELECT
-            ${catalogImage(Prisma.sql`s."setImageUrl"`)} AS "setImageUrl",
-            ${catalogImage(Prisma.sql`s."customSetImageUrl"`)} AS "customSetImageUrl"
-        ) art
-        WHERE recent."userId" = w.id
-          AND (art."setImageUrl" IS NOT NULL OR art."customSetImageUrl" IS NOT NULL)
-        ORDER BY recent.completed_at DESC, s.id LIMIT 10
-      ) r
-    ), '[]'::jsonb) AS "builtSets",
+    ${recentSetArtwork(Prisma.sql`
+      SELECT "setId", completed_at AS sort_at FROM recent_built_sets WHERE "userId" = w.id
+    `)} AS "builtSets",
     t.seconds, t.builds,
     ${catalogReleaseYears(Prisma.sql`
       SELECT "setId" FROM recent_built_sets WHERE "userId" = w.id
@@ -262,10 +267,10 @@ export const collectionChanges2026 = (userIds: number[]) => Prisma.sql`
       MAX(m."createdAt") FILTER (
         WHERE src."isWishList" = 1 AND dst."isWishList" = 0 AND dst."isTestingCollection" = 0
       ) AS entered_owned_at,
-      BOOL_OR(
-        src."isWishList" = 0 AND dst."isWishList" = 1
-        AND dst."isTestingCollection" = 0 AND ${inWindow(Prisma.sql`m."createdAt"`)}
-      ) AS wished_in_window,
+      MAX(m."createdAt") FILTER (
+        WHERE src."isWishList" = 0 AND dst."isWishList" = 1
+          AND dst."isTestingCollection" = 0 AND ${inWindow(Prisma.sql`m."createdAt"`)}
+      ) AS wished_at,
       BOOL_OR(
         (m.reason = 'USERWISHLIST' OR (src."isWishList" = 1 AND dst."isWishList" = 0))
         AND COALESCE(src."isTestingCollection", 0) = 0 AND COALESCE(dst."isTestingCollection", 0) = 0
@@ -304,16 +309,22 @@ export const collectionChanges2026 = (userIds: number[]) => Prisma.sql`
     GROUP BY i."userId", i."setId"
   ),
   wishlist_additions AS (
-    SELECT i."userId", COUNT(*) AS adds
+    SELECT i."userId", i."setId", addition.added_at
     FROM items i
     LEFT JOIN moves m ON m.item_id = i.id
-    WHERE m.wished_in_window OR (
-      COALESCE(m.started_in_wishlist, i."isWishList" = 1)
-      AND (m.first_move IS NULL OR COALESCE(i."addedAt", i."createdAt") < m.first_move
-        AND (m.reset_created_at IS NOT TRUE OR i."addedAt" IS NOT NULL))
-      AND ${inWindow(Prisma.sql`COALESCE(i."addedAt", i."createdAt")`)}
-    )
-    GROUP BY i."userId"
+    CROSS JOIN LATERAL (
+      SELECT GREATEST(m.wished_at, CASE WHEN
+        COALESCE(m.started_in_wishlist, i."isWishList" = 1)
+        AND (m.first_move IS NULL OR COALESCE(i."addedAt", i."createdAt") < m.first_move
+          AND (m.reset_created_at IS NOT TRUE OR i."addedAt" IS NOT NULL))
+        AND ${inWindow(Prisma.sql`COALESCE(i."addedAt", i."createdAt")`)}
+      THEN COALESCE(i."addedAt", i."createdAt") END) AS added_at
+    ) addition
+    WHERE addition.added_at IS NOT NULL
+  ),
+  wishlist_counts AS (
+    SELECT "userId", COUNT(*) AS adds FROM wishlist_additions
+    GROUP BY "userId"
   ),
   acquisition_items AS (
     SELECT w.id AS "userId", d."collectionItemId"
@@ -339,6 +350,11 @@ export const collectionChanges2026 = (userIds: number[]) => Prisma.sql`
   SELECT w.id,
     COALESCE((SELECT SUM(a.copies) FROM added_sets a WHERE a."userId" = w.id), 0)::bigint AS "addedToList",
     COALESCE(wa.adds, 0)::bigint AS "setsAdded", COALESCE(ac.acquired, 0)::bigint AS "setsAcquired",
+    ${recentSetArtwork(Prisma.sql`
+      SELECT "setId", MAX(added_at) AS sort_at
+      FROM wishlist_additions WHERE "userId" = w.id
+      GROUP BY "setId"
+    `)} AS "wishlistAddedSets",
     COALESCE((
       SELECT jsonb_agg(to_jsonb(r) - 'id' ORDER BY r.count DESC, r.id)
       FROM (
@@ -357,7 +373,7 @@ export const collectionChanges2026 = (userIds: number[]) => Prisma.sql`
       SELECT "setId" FROM added_sets WHERE "userId" = w.id
     `)} AS "addedEditions"
   FROM user_windows w
-  LEFT JOIN wishlist_additions wa ON wa."userId" = w.id
+  LEFT JOIN wishlist_counts wa ON wa."userId" = w.id
   LEFT JOIN acquisitions ac ON ac."userId" = w.id
   ORDER BY w.id
 `;
@@ -573,6 +589,46 @@ export const mediaStories2026 = (userIds: number[]) => Prisma.sql`
     ORDER BY views DESC, m.id LIMIT 5
   ) r
   ORDER BY w.id, r.views DESC, r."mediaId"
+`;
+
+export const minifigStories2026 = (userIds: number[]) => Prisma.sql`
+  WITH ${selectedWindows(userIds)},
+  minifig_additions AS (
+    SELECT i."userId", i."minifigId", SUM(i.quantity) AS quantity,
+      MAX(COALESCE(i."addedAt", i."createdAt")) AS added_at
+    FROM user_windows w
+    JOIN brickd."brickd_UserCollectionMinifigItem" i ON i."userId" = w.id
+    JOIN brickd."brickd_UserCollection" c ON c.id = i."collectionId"
+    WHERE c."collectionType" = 'MINIFIG' AND c."isTestingCollection" = 0 AND c."isWishList" = 0
+      AND i.quantity > 0
+      AND COALESCE(i."addedAt", i."createdAt") >= w.starts
+      AND COALESCE(i."addedAt", i."createdAt") < w.ends
+    GROUP BY i."userId", i."minifigId"
+  ),
+  ranked_minifigs AS (
+    SELECT a."userId", a.quantity, m.uuid, m."figureNumber", m.name,
+      CASE WHEN m."isEmptyImage" = 0 THEN m."figureImageUrl" END AS "figureImageUrl",
+      ROW_NUMBER() OVER (
+        PARTITION BY a."userId" ORDER BY a.added_at DESC, a."minifigId"
+      ) AS rank
+    FROM minifig_additions a
+    JOIN brickd."brickd_Minifig" m ON m.id = a."minifigId"
+  )
+  SELECT "userId" AS id, SUM(quantity)::bigint AS "totalAdded", COUNT(*) AS "uniqueAdded",
+    COUNT(*) FILTER (WHERE (
+      SELECT COUNT(DISTINCT s."setNumber")
+      FROM brickd."brickd_SetMinifigs" s
+      WHERE s."figureNumber" = m."figureNumber"
+    ) = 1) AS "exclusiveAdded",
+    jsonb_agg(jsonb_build_object(
+      'uuid', uuid,
+      'figureNumber', "figureNumber",
+      'name', name,
+      'quantityAdded', quantity,
+      'figureImageUrl', "figureImageUrl"
+    ) ORDER BY rank) FILTER (WHERE rank <= 6) AS "recentMinifigures"
+  FROM ranked_minifigs m
+  GROUP BY "userId"
 `;
 
 export const badgeStories2026 = (userIds: number[]) => Prisma.sql`

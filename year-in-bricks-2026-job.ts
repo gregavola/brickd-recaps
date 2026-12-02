@@ -2,8 +2,8 @@ import { SendMessageCommand } from "@aws-sdk/client-sqs";
 import { Prisma, type brickd_UserRecapReport } from "@prisma/client";
 import { DateTime } from "luxon";
 import prisma from "./db";
-import { uploadUserRecaps } from "./s3";
 import sqs, { USER_RECAP_BATCH_SIZE, USER_RECAP_QUEUE_URL } from "./sqs";
+import { publishYearInBricks2026 } from "./year-in-bricks-2026-publish";
 import {
   audience2026,
   reportingWindows2026,
@@ -194,7 +194,7 @@ export const kickOffYearInBricks2026 = async (
   return run.length;
 };
 
-const publishYearInBricks2026 = async (
+const publishAndLogYearInBricks2026 = async (
   reportId: number,
   generated: GeneratedYearInBricks2026,
   itemCount: number,
@@ -210,44 +210,12 @@ const publishYearInBricks2026 = async (
     reportingWindow?: ReportingWindowLog;
   },
 ) => {
-  const { userId, userUuid, report } = generated;
-  // The legacy table has no unique constraint for (reportId, userId).
-  const row = await prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${reportId}::int, ${userId}::int)`;
-    const existing = await tx.brickd_YearInBrickUser.findFirst({
-      where: { reportId, userId },
-      orderBy: { id: "asc" },
-      select: { id: true },
-    });
-    return (
-      existing ??
-      tx.brickd_YearInBrickUser.create({
-        data: {
-          reportId,
-          userId,
-          itemCount,
-          collectionCount: 0,
-          dataUrlStatus: 0,
-          dataUrl: "",
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        },
-        select: { id: true },
-      })
-    );
-  });
-
-  const key = `${yib2026Year}/${userUuid}.json`;
-  await uploadUserRecaps({ data: JSON.stringify(report), key, isYIB: 1 });
-  const dataUrl = `https://brickd-yib.s3.amazonaws.com/${key}`;
-  await prisma.brickd_YearInBrickUser.update({
-    where: { id: row.id },
-    data: {
-      itemCount,
-      dataUrl,
-      updatedAt: new Date(),
-      timeTaken: performance.now() - progress.startedAtMs,
-    },
+  const { userId, report } = generated;
+  const dataUrl = await publishYearInBricks2026({
+    reportId,
+    generated,
+    itemCount,
+    startedAtMs: progress.startedAtMs,
   });
 
   if (progress.logId !== null && progress.userOffset !== undefined) {
@@ -370,13 +338,18 @@ export const processYearInBricks2026 = async (
       userId,
       user.onQueryProgress,
     );
-    return publishYearInBricks2026(report.id, generated, generated.itemCount, {
-      logId,
-      startedAt: user.startedAt,
-      startedAtMs: user.startedAtMs,
-      reportingWindow,
-      ...user.timings,
-    });
+    return publishAndLogYearInBricks2026(
+      report.id,
+      generated,
+      generated.itemCount,
+      {
+        logId,
+        startedAt: user.startedAt,
+        startedAtMs: user.startedAtMs,
+        reportingWindow,
+        ...user.timings,
+      },
+    );
   }
   if (offset == null || !logId || !report.startTime) {
     throw new Error(
@@ -453,7 +426,7 @@ export const processYearInBricks2026 = async (
         continue;
       }
 
-      await publishYearInBricks2026(
+      await publishAndLogYearInBricks2026(
         report.id,
         user,
         totalSets ?? user.itemCount,

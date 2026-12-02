@@ -90,8 +90,8 @@
     }
   },
   "engagement": {
-    "likes": 25964,
-    "comments": 4777
+    "likes": 26322,
+    "comments": 4798
   },
   "mostViewedActivity": {
     "uuid": "9d99511a-95cd-42bc-aaf5-272e39b95fc9",
@@ -118,7 +118,15 @@
   },
   "wishlist": {
     "setsAdded": 1,
-    "setsAcquired": 18
+    "setsAcquired": 18,
+    "addedSets": [
+      {
+        "uuid": "7b932bbe-3d82-4cf2-ab32-1ae08326ee13",
+        "setNumber": "75467-1",
+        "name": "A New Hope Movie Poster",
+        "setImageUrl": "https://cdn.rebrickable.com/media/sets/75467-1/183159.jpg"
+      }
+    ]
   },
   "places": {
     "locations": [
@@ -291,6 +299,54 @@
             "name": "BrickLink Designer Program"
           }
         }
+      }
+    ]
+  },
+  "minifigures": {
+    "totalAdded": 111,
+    "uniqueAdded": 104,
+    "exclusiveAdded": 97,
+    "recentMinifigures": [
+      {
+        "uuid": "3abe74a3-406b-43ed-8335-d19a97dbc4b6",
+        "figureNumber": "fig-018245",
+        "name": "Balloon Controller",
+        "quantityAdded": 1
+      },
+      {
+        "uuid": "13c8f0a4-597d-4dba-98bc-12ec358cb8cd",
+        "figureNumber": "fig-017908",
+        "name": "Classic Space Baby, Bright Light Blue",
+        "quantityAdded": 1,
+        "figureImageUrl": "https://cdn.rebrickable.com/media/sets/fig-017908/183198.jpg"
+      },
+      {
+        "uuid": "eeca6a0b-f7b5-4310-81f4-853e65012f81",
+        "figureNumber": "fig-017907",
+        "name": "Classic Spaceman, Bright Light Blue with Airtanks",
+        "quantityAdded": 1,
+        "figureImageUrl": "https://cdn.rebrickable.com/media/sets/fig-017907/177411.jpg"
+      },
+      {
+        "uuid": "dba075eb-0b11-4753-8026-d6ed1dc36cd2",
+        "figureNumber": "fig-017885",
+        "name": "Leonardo da Vinci, Black Cap, Neck Bracket",
+        "quantityAdded": 1,
+        "figureImageUrl": "https://cdn.rebrickable.com/media/sets/fig-017885/177277.jpg"
+      },
+      {
+        "uuid": "dcebda61-dd02-4a56-b546-85439970a06a",
+        "figureNumber": "fig-001939",
+        "name": "Luke Skywalker, White Robe, White Legs, No Cheek Lines",
+        "quantityAdded": 1,
+        "figureImageUrl": "https://cdn.rebrickable.com/media/sets/fig-001939/156686.jpg"
+      },
+      {
+        "uuid": "5466c9ca-c249-48a6-89be-8c63908d57b9",
+        "figureNumber": "fig-017261",
+        "name": "BB-8",
+        "quantityAdded": 1,
+        "figureImageUrl": "https://cdn.rebrickable.com/media/sets/fig-017261/178477.jpg"
       }
     ]
   },
