@@ -1,0 +1,294 @@
+import { SendMessageCommand } from "@aws-sdk/client-sqs";
+import type { brickd_UserRecapReport } from "@prisma/client";
+import prisma from "./db";
+import { uploadUserRecaps } from "./s3";
+import sqs, { USER_RECAP_BATCH_SIZE, USER_RECAP_QUEUE_URL } from "./sqs";
+import { audience2026, yib2026Year } from "./year-in-bricks-2026-sql";
+import {
+  generateSingleYearInBricks2026,
+  generateYearInBricks2026,
+  get2026CommunityStats,
+  type GeneratedYearInBricks2026,
+} from "./year-in-bricks-2026";
+
+type Report = Pick<
+  brickd_UserRecapReport,
+  "id" | "isYIB" | "yibYear" | "startTime" | "status"
+>;
+type Audience = { id: number; totalSets: number; totalMinifigs: number };
+
+const assert2026Report = (report: Report | null) => {
+  if (report?.isYIB !== 1 || report.yibYear !== yib2026Year) {
+    throw new Error("Expected a 2026 Year in Bricks report ID");
+  }
+  return report;
+};
+
+export const kickOffYearInBricks2026 = async (
+  report: Report,
+  rebuild = false,
+) => {
+  assert2026Report(report);
+  if (report.status === "COMPLETE" && !rebuild) return 0;
+
+  const audience = report.startTime
+    ? []
+    : await prisma.$queryRaw<Audience[]>(audience2026);
+  const run = await prisma.$transaction(
+    async (tx) => {
+      // Serialize the report start so retries reuse the same audience and logs.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${report.id}::bigint)`;
+      const current = await tx.brickd_UserRecapReport.findUniqueOrThrow({
+        where: { id: report.id },
+      });
+      if (current.status === "COMPLETE" && !rebuild) return null;
+      if (rebuild && current.status === "RUNNING") {
+        throw new Error(
+          `2026 Year in Bricks report ${report.id} is already running`,
+        );
+      }
+
+      if (!current.startTime) {
+        for (let offset = 0; offset < audience.length; offset += 300) {
+          await tx.brickd_UserRecapReportAudience.createMany({
+            data: audience.slice(offset, offset + 300).map((user) => ({
+              reportId: report.id,
+              userId: user.id,
+              totalSets: user.totalSets,
+              totalMinifigs: user.totalMinifigs,
+              createdAt: new Date(),
+            })),
+          });
+        }
+      }
+
+      const startedAt =
+        !current.startTime || rebuild ? new Date() : current.startTime;
+      const logFilter = { reportId: report.id, createdAt: { gte: startedAt } };
+      if (!current.startTime || rebuild) {
+        const [row] = await tx.$queryRaw<{ total: number }[]>`
+        SELECT COUNT(DISTINCT "userId")::int AS total
+        FROM brickd."brickd_UserRecapReportAudience" WHERE "reportId" = ${report.id}
+      `;
+        const logs = Array.from(
+          { length: Math.ceil(row.total / USER_RECAP_BATCH_SIZE) },
+          (_, page) => ({
+            reportId: report.id,
+            offset: page * USER_RECAP_BATCH_SIZE,
+            status: "QUEUED" as const,
+            createdAt: startedAt,
+            updatedAt: startedAt,
+            startTime: startedAt,
+          }),
+        );
+        if (logs.length)
+          await tx.brickd_UserRecapReportLog.createMany({ data: logs });
+        await tx.brickd_UserRecapReport.update({
+          where: { id: report.id },
+          data: {
+            startTime: startedAt,
+            endTime: logs.length ? null : startedAt,
+            status: logs.length ? "RUNNING" : "COMPLETE",
+            totalUsers: row.total,
+            updatedAt: startedAt,
+            error: null,
+          },
+        });
+      }
+
+      const logs = await tx.brickd_UserRecapReportLog.findMany({
+        where: { ...logFilter, sqsIngestedAt: null, status: "QUEUED" },
+        orderBy: { offset: "asc" },
+        select: { id: true, offset: true },
+      });
+      return logs;
+    },
+    { timeout: 60_000 },
+  );
+
+  if (!run?.length) return 0;
+  await get2026CommunityStats();
+
+  for (const log of run) {
+    const result = await sqs.send(
+      new SendMessageCommand({
+        QueueUrl: USER_RECAP_QUEUE_URL,
+        MessageBody: JSON.stringify({
+          batch: true,
+          isYIB: 1,
+          yibYear: yib2026Year,
+          reportId: report.id,
+          logId: log.id,
+          offset: log.offset,
+        }),
+      }),
+    );
+    await prisma.brickd_UserRecapReportLog.update({
+      where: { id: log.id },
+      data: {
+        sqsMessageId: result.MessageId,
+        sqsIngestedAt: new Date(),
+        updatedAt: new Date(),
+      },
+    });
+  }
+  return run.length;
+};
+
+const publishYearInBricks2026 = async (
+  reportId: number,
+  generated: GeneratedYearInBricks2026,
+  itemCount: number,
+  startedAt: number,
+) => {
+  const { userId, userUuid, report } = generated;
+  // The legacy table has no unique constraint for (reportId, userId).
+  const row = await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${reportId}::int, ${userId}::int)`;
+    const existing = await tx.brickd_YearInBrickUser.findFirst({
+      where: { reportId, userId },
+      orderBy: { id: "asc" },
+      select: { id: true },
+    });
+    return (
+      existing ??
+      tx.brickd_YearInBrickUser.create({
+        data: {
+          reportId,
+          userId,
+          itemCount,
+          collectionCount: 0,
+          dataUrlStatus: 0,
+          dataUrl: "",
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        },
+        select: { id: true },
+      })
+    );
+  });
+
+  const key = `${yib2026Year}/${userUuid}.json`;
+  await uploadUserRecaps({ data: JSON.stringify(report), key, isYIB: 1 });
+  const dataUrl = `https://brickd-yib.s3.amazonaws.com/${key}`;
+  await prisma.brickd_YearInBrickUser.update({
+    where: { id: row.id },
+    data: {
+      itemCount,
+      dataUrl,
+      updatedAt: new Date(),
+      timeTaken: performance.now() - startedAt,
+    },
+  });
+  return dataUrl;
+};
+
+export const processYearInBricks2026 = async (
+  report: Report,
+  {
+    userId,
+    offset,
+    logId,
+    logName,
+  }: {
+    userId?: number;
+    offset?: number;
+    logId: number | null;
+    logName?: string | null;
+  },
+) => {
+  assert2026Report(report);
+  const startedAt = performance.now();
+  if (userId !== undefined) {
+    const generated = await generateSingleYearInBricks2026(userId);
+    return publishYearInBricks2026(
+      report.id,
+      generated,
+      generated.itemCount,
+      startedAt,
+    );
+  }
+  if (offset == null || !logId || !report.startTime) {
+    throw new Error(
+      "2026 Year in Bricks batch requires an active run, offset and log ID",
+    );
+  }
+
+  const runFilter = {
+    reportId: report.id,
+    createdAt: { gte: report.startTime },
+  };
+  const log = await prisma.brickd_UserRecapReportLog.findFirst({
+    where: { ...runFilter, id: logId, offset },
+    select: { id: true, status: true },
+  });
+  if (!log || log.status === "JOBCOMPLETE") return;
+
+  const audience = await prisma.$queryRaw<
+    { userId: number; totalSets: number }[]
+  >`
+    SELECT DISTINCT ON ("userId") "userId", "totalSets"
+    FROM brickd."brickd_UserRecapReportAudience"
+    WHERE "reportId" = ${report.id}
+    ORDER BY "userId", id
+    OFFSET ${offset} LIMIT ${USER_RECAP_BATCH_SIZE}
+  `;
+  await prisma.brickd_UserRecapReportLog.update({
+    where: { id: log.id },
+    data: {
+      status: "RUNNING",
+      totalUsers: audience.length,
+      lambdaStartedAt: new Date(),
+      updatedAt: new Date(),
+      error: null,
+      ...(logName && { logName }),
+    },
+  });
+
+  try {
+    const generated = await generateYearInBricks2026(
+      audience.map((user) => user.userId),
+    );
+    const audienceCounts = new Map(
+      audience.map((user) => [user.userId, user.totalSets]),
+    );
+    for (const [index, user] of generated.entries()) {
+      await publishYearInBricks2026(
+        report.id,
+        user,
+        audienceCounts.get(user.userId) ?? user.itemCount,
+        performance.now(),
+      );
+      await prisma.brickd_UserRecapReportLog.update({
+        where: { id: log.id },
+        data: { currentOffset: offset + index, updatedAt: new Date() },
+      });
+    }
+  } catch (error) {
+    await prisma.brickd_UserRecapReportLog.updateMany({
+      where: { id: log.id, status: { not: "JOBCOMPLETE" } },
+      data: { status: "ERROR", error: String(error), updatedAt: new Date() },
+    });
+    throw error;
+  }
+
+  const endTime = new Date();
+  await prisma.brickd_UserRecapReportLog.update({
+    where: { id: log.id },
+    data: {
+      status: "JOBCOMPLETE",
+      endTime,
+      timeTaken: performance.now() - startedAt,
+      updatedAt: endTime,
+    },
+  });
+  const remaining = await prisma.brickd_UserRecapReportLog.count({
+    where: { ...runFilter, status: { not: "JOBCOMPLETE" } },
+  });
+  if (remaining === 0) {
+    await prisma.brickd_UserRecapReport.updateMany({
+      where: { id: report.id, startTime: report.startTime },
+      data: { status: "COMPLETE", endTime, updatedAt: endTime, error: null },
+    });
+  }
+};

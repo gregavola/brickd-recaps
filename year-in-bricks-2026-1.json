@@ -1,0 +1,445 @@
+{
+  "schemaVersion": 1,
+  "year": 2026,
+  "window": {
+    "startDate": "2026-01-01",
+    "endDateInclusive": "2026-12-31",
+    "timeZone": "America/New_York"
+  },
+  "user": {
+    "userName": "gregavola",
+    "avatar": "https://d3g3b82j64lfzs.cloudfront.net/user/b8cae200-fde1-40e3-bf7f-8f7f94ba1db5.png"
+  },
+  "numbers": {
+    "addedToList": 30,
+    "setsBuilt": 50,
+    "piecesBuilt": 60498,
+    "builtSets": [
+      {
+        "uuid": "3f3c266c-0f5e-4b5b-94c0-c8208e25637e",
+        "setNumber": "910049-1",
+        "name": "Adventure in Transylvania",
+        "setImageUrl": "https://d1vkkzx0dvroko.cloudfront.net/910049-1/main.jpg"
+      },
+      {
+        "uuid": "84dec638-ea9e-4bbd-9e5d-65a73a1c76db",
+        "setNumber": "21371-1",
+        "name": "Wallace & Gromit",
+        "setImageUrl": "https://d1vkkzx0dvroko.cloudfront.net/21371-1/main.jpg"
+      },
+      {
+        "uuid": "2be54e51-0acf-4f13-8fdb-b709909451d2",
+        "setNumber": "40900-1",
+        "name": "Scary Haunted Tree",
+        "setImageUrl": "https://d1vkkzx0dvroko.cloudfront.net/40900-1/main.jpg"
+      },
+      {
+        "uuid": "8355bace-4b34-49f3-85ff-99087de4f6ae",
+        "setNumber": "11374-1",
+        "name": "Arcade Pinball Machine",
+        "setImageUrl": "https://d1vkkzx0dvroko.cloudfront.net/11374-1/main.jpg"
+      },
+      {
+        "uuid": "4441dfca-cb6b-4ace-8ebe-1f467b161737",
+        "setNumber": "72051-1",
+        "name": "Donkey Kong Arcade",
+        "setImageUrl": "https://d1vkkzx0dvroko.cloudfront.net/72051-1/main.jpg"
+      },
+      {
+        "uuid": "2eadfca6-c59c-4b72-b8ae-f777af0083dd",
+        "setNumber": "40902-1",
+        "name": "Tribute to Leonardo da Vinci",
+        "setImageUrl": "https://d1vkkzx0dvroko.cloudfront.net/40902-1/main.jpg"
+      },
+      {
+        "uuid": "f6d42ed3-ff4e-47ed-9d6e-a344861f99c3",
+        "setNumber": "31221-1",
+        "name": "Gustav Klimt – The Kiss",
+        "setImageUrl": "https://d1vkkzx0dvroko.cloudfront.net/31221-1/main.jpg"
+      },
+      {
+        "uuid": "814063f1-90ca-4524-85b6-077561103754",
+        "setNumber": "21370-1",
+        "name": "E.T. the Extra-Terrestrial",
+        "setImageUrl": "https://d1vkkzx0dvroko.cloudfront.net/21370-1/main.jpg"
+      },
+      {
+        "uuid": "553e5e69-937f-428d-9a32-412e0166e7eb",
+        "setNumber": "BRK-1",
+        "name": "Dr. Seuss Cat In The Hat",
+        "setImageUrl": "https://cdn.shopify.com/s/files/1/0661/9434/2109/files/72152SUS_Page2_8bc0e796-756c-488d-a691-3397d529eba3.jpg?v=1765215481"
+      },
+      {
+        "uuid": "8b9acce7-f6c1-4f2c-870a-3bd9a75d44a3",
+        "setNumber": "75452-1",
+        "name": "BB-8 Astromech Droid",
+        "setImageUrl": "https://d1vkkzx0dvroko.cloudfront.net/75452-1/main.jpg"
+      }
+    ],
+    "global": {
+      "totalPieces": 165236291,
+      "piecesBuiltRank": {
+        "rank": 696,
+        "tiedBuilders": 1,
+        "totalBuilders": 6780
+      }
+    },
+    "buildTime": {
+      "sum": 401700,
+      "total": 39
+    }
+  },
+  "engagement": {
+    "likes": 25964,
+    "comments": 4777
+  },
+  "mostViewedActivity": {
+    "uuid": "9d99511a-95cd-42bc-aaf5-272e39b95fc9",
+    "title": "LEGO Icons Bracket Challenge! 🏆",
+    "views": 6792,
+    "url": "/discussion/lego-icons-bracket-challenge/9d99511a-95cd-42bc-aaf5-272e39b95fc9",
+    "imageUrl": "https://d3g3b82j64lfzs.cloudfront.net/discussion-media/9f5aa265-08e2-4e84-9653-72df6b88b826.png",
+    "type": "Discussion post",
+    "activityType": "DISCUSSION",
+    "discussion": {
+      "uuid": "9d99511a-95cd-42bc-aaf5-272e39b95fc9",
+      "slug": "lego-icons-bracket-challenge",
+      "discussionType": "LINK",
+      "title": "LEGO Icons Bracket Challenge! 🏆",
+      "shortTag": "Vestyy8V",
+      "excerpt": "March Madness is here… and we’re bringing that energy to LEGO 🔥 After chatting with @Jazzybricks, we had an idea we couldn’t pass up… 🏆 Welcome to the LEGO Icons Bracket Challenge! We’ve taken the 32 most popular LEGO Icons sets from the last 3 years and seeded them into a head",
+      "imageUri": "https://d3g3b82j64lfzs.cloudfront.net/discussion-media/9f5aa265-08e2-4e84-9653-72df6b88b826.png",
+      "category": {
+        "uuid": "4494152e-f9f2-43fb-bbb9-865f67d43113",
+        "name": "Community Updates"
+      },
+      "sets": []
+    }
+  },
+  "wishlist": {
+    "setsAdded": 1,
+    "setsAcquired": 18
+  },
+  "places": {
+    "locations": [
+      {
+        "name": "LEGO",
+        "count": 9,
+        "latitude": null,
+        "longitude": null
+      },
+      {
+        "city": "West Hartford, Connecticut",
+        "name": "The LEGO® Store Westfarms Mall",
+        "count": 8,
+        "latitude": 41.723,
+        "longitude": -72.7632
+      },
+      {
+        "name": "Amazon",
+        "count": 1,
+        "latitude": null,
+        "longitude": null
+      },
+      {
+        "name": "BrickLink",
+        "count": 1,
+        "latitude": null,
+        "longitude": null
+      },
+      {
+        "city": "Manchester, Connecticut",
+        "name": "Target",
+        "count": 1,
+        "latitude": 41.8104,
+        "longitude": -72.5491
+      }
+    ]
+  },
+  "themes": {
+    "topThemes": [
+      {
+        "name": "Icons",
+        "count": 7
+      },
+      {
+        "name": "Editions",
+        "count": 5
+      },
+      {
+        "name": "Other",
+        "count": 4
+      },
+      {
+        "name": "Ideas",
+        "count": 4
+      },
+      {
+        "name": "Star Wars",
+        "count": 3
+      }
+    ]
+  },
+  "media": {
+    "topPosts": [
+      {
+        "uuid": "f42e0973-720e-4ace-8ba8-ff4a6c28456d",
+        "title": "Finished! This set was all about building upside down, and building odd pieces until you get the final result. Set didn’t wow me like most architecture sets do - but definitely some great building tec",
+        "views": 496,
+        "url": "/i/1Zj9bpG_",
+        "imageUrl": "https://d3g3b82j64lfzs.cloudfront.net/media/b1237004-06ca-4402-94df-84c49c81ca19.png",
+        "mediaType": "IMAGE",
+        "mediaUrl": "https://d3g3b82j64lfzs.cloudfront.net/media/b1237004-06ca-4402-94df-84c49c81ca19.png",
+        "set": {
+          "uuid": "4116f1e5-a316-4f07-bdcd-73db69f79caa",
+          "setNumber": "21064-1",
+          "name": "Paris - City of Love",
+          "setImageUrl": "https://d1vkkzx0dvroko.cloudfront.net/21064-1/main.jpg",
+          "slug": "paris-city-of-love",
+          "year": "2026",
+          "numberOfParts": 958,
+          "theme": {
+            "id": 117,
+            "name": "Architecture"
+          }
+        }
+      },
+      {
+        "uuid": "a9c6533e-0ffe-4e8c-80fb-4d09cf568a23",
+        "title": "Rocky Space Friend",
+        "views": 452,
+        "url": "/i/oGq5f1hf",
+        "imageUrl": "https://d3g3b82j64lfzs.cloudfront.net/media/ec771f33-54bc-441b-bbf6-2ff739075b2d.png",
+        "mediaType": "IMAGE",
+        "mediaUrl": "https://d3g3b82j64lfzs.cloudfront.net/media/ec771f33-54bc-441b-bbf6-2ff739075b2d.png",
+        "set": {
+          "uuid": "1d25276a-ead9-4f34-b54c-1173772bcbc3",
+          "setNumber": "MOC-10474-9",
+          "name": "Rocky Space Friend",
+          "setImageUrl": "https://d3g3b82j64lfzs.cloudfront.net/moc/a7e7e765-1c13-40df-8d06-da9d2ff089ac.png",
+          "slug": "rocky-space-friend",
+          "year": "2026",
+          "numberOfParts": 155,
+          "theme": {
+            "id": 460,
+            "name": "MOCs"
+          }
+        }
+      },
+      {
+        "uuid": "76f3e196-a0c0-44a3-81b6-100df13b9b18",
+        "title": "2nd floor is done! Going on the third floor! The brick work here is pretty great! 👍",
+        "views": 439,
+        "url": "/i/VdX203gN",
+        "imageUrl": "https://d3g3b82j64lfzs.cloudfront.net/media/f9e1802d-ded2-4dde-850c-7e46323f18ec.png",
+        "mediaType": "IMAGE",
+        "mediaUrl": "https://d3g3b82j64lfzs.cloudfront.net/media/f9e1802d-ded2-4dde-850c-7e46323f18ec.png",
+        "set": {
+          "uuid": "58c27e05-6ba1-4986-ba78-c43f22f9b57c",
+          "setNumber": "910054-1",
+          "name": "The Art Factory",
+          "setImageUrl": "https://d1vkkzx0dvroko.cloudfront.net/910054-1/main.jpg",
+          "slug": "the-art-factory-9100541-2026",
+          "year": "2026",
+          "numberOfParts": 2569,
+          "theme": {
+            "id": 420,
+            "name": "BrickLink Designer Program"
+          }
+        }
+      },
+      {
+        "uuid": "882d6109-cd91-4d83-bdce-e91198d2a108",
+        "title": "Holy repetition 😅 still a fun build - but you are going to be building the same pieces like 10x. Much larger than I thought - now can I kick it? 🤔",
+        "views": 435,
+        "url": "/i/wxqTOKTP",
+        "imageUrl": "https://d3g3b82j64lfzs.cloudfront.net/media/96fb5842-1a4f-446f-b4cb-814f8f2487cf.png",
+        "mediaType": "IMAGE",
+        "mediaUrl": "https://d3g3b82j64lfzs.cloudfront.net/media/96fb5842-1a4f-446f-b4cb-814f8f2487cf.png",
+        "set": {
+          "uuid": "e71422e5-4e84-49a2-b6de-d888ba0424da",
+          "setNumber": "43019-1",
+          "name": "Football",
+          "setImageUrl": "https://d1vkkzx0dvroko.cloudfront.net/43019-1/main.jpg",
+          "slug": "soccer-ball",
+          "year": "2026",
+          "numberOfParts": 1498,
+          "theme": {
+            "id": 505,
+            "name": "Editions"
+          }
+        }
+      },
+      {
+        "uuid": "b1c919d0-5275-478a-8f8d-c19873158271",
+        "title": "Did a quick bag today - love these widows that will be going up the dance studio 👍🙏🎊",
+        "views": 433,
+        "url": "/i/VdX203gN",
+        "imageUrl": "https://d3g3b82j64lfzs.cloudfront.net/media/daaa61a5-fbab-45ae-8560-9e551a9f901d.png",
+        "mediaType": "IMAGE",
+        "mediaUrl": "https://d3g3b82j64lfzs.cloudfront.net/media/daaa61a5-fbab-45ae-8560-9e551a9f901d.png",
+        "set": {
+          "uuid": "58c27e05-6ba1-4986-ba78-c43f22f9b57c",
+          "setNumber": "910054-1",
+          "name": "The Art Factory",
+          "setImageUrl": "https://d1vkkzx0dvroko.cloudfront.net/910054-1/main.jpg",
+          "slug": "the-art-factory-9100541-2026",
+          "year": "2026",
+          "numberOfParts": 2569,
+          "theme": {
+            "id": 420,
+            "name": "BrickLink Designer Program"
+          }
+        }
+      }
+    ]
+  },
+  "badges": {
+    "count": 77,
+    "challengeCount": 26,
+    "recentBadges": [
+      {
+        "uuid": "c8557d92-af7d-4add-8dc9-bc3992533f6a",
+        "name": "Tinsel",
+        "challengeName": "Seasonal Shift",
+        "imageUrl": "https://d35ff3y8wvrm0y.cloudfront.net/challenges/seasonal-shift-level-3.png"
+      },
+      {
+        "uuid": "3b348584-0bf8-4175-b870-128b0353dbec",
+        "name": "Rolling",
+        "challengeName": "On the Bench",
+        "imageUrl": "https://d35ff3y8wvrm0y.cloudfront.net/challenges/on-the-bench-level-4.png"
+      },
+      {
+        "uuid": "db91354c-e872-4860-a70e-a3119ad2b562",
+        "name": "Trailhead",
+        "challengeName": "Merit Trail",
+        "imageUrl": "https://d35ff3y8wvrm0y.cloudfront.net/challenges/merit-trail-level-8.png"
+      },
+      {
+        "uuid": "382c2eb7-703c-4111-9361-4ac4e641f2e8",
+        "name": "Treasury",
+        "challengeName": "Brick Fortune",
+        "imageUrl": "https://d35ff3y8wvrm0y.cloudfront.net/challenges/b0c4d8be-a3dd-4b11-935f-86ad22193268/level-3-1786620566561-c3j50uux.png?v=1786620566561-c3j50uux"
+      },
+      {
+        "uuid": "6676d7e6-7177-4c57-b68e-28e5563a23ba",
+        "name": "Strongbox",
+        "challengeName": "Brick Fortune",
+        "imageUrl": "https://d35ff3y8wvrm0y.cloudfront.net/challenges/b0c4d8be-a3dd-4b11-935f-86ad22193268/level-2-1786620558408-6ex08ywk.png?v=1786620558408-6ex08ywk"
+      },
+      {
+        "uuid": "f7433307-c7d9-4266-afad-19a6dc97245e",
+        "name": "Cache",
+        "challengeName": "Brick Fortune",
+        "imageUrl": "https://d35ff3y8wvrm0y.cloudfront.net/challenges/b0c4d8be-a3dd-4b11-935f-86ad22193268/level-1-1786620550426-prpxh8wn.png?v=1786620550426-prpxh8wn"
+      }
+    ]
+  },
+  "buildTimeline": {
+    "oldestReleaseYear": 2009,
+    "newestReleaseYear": 2026,
+    "builtSetCount": 50,
+    "currentYearBuiltSetCount": 41,
+    "oldestSet": {
+      "uuid": "4681179a-feee-4419-8d18-e01336ed65df",
+      "setNumber": "21004-1",
+      "name": "Solomon R. Guggenheim Museum",
+      "setImageUrl": "https://cdn.rebrickable.com/media/sets/21004-1/15192.jpg"
+    }
+  },
+  "legoAge": {
+    "releaseYears": [
+      {
+        "year": 2009,
+        "built": 1,
+        "addedOnly": 0,
+        "exampleSet": {
+          "uuid": "4681179a-feee-4419-8d18-e01336ed65df",
+          "setNumber": "21004-1",
+          "name": "Solomon R. Guggenheim Museum",
+          "setImageUrl": "https://cdn.rebrickable.com/media/sets/21004-1/15192.jpg",
+          "slug": "solomon-r-guggenheim-museum",
+          "year": "2009",
+          "numberOfParts": 208,
+          "theme": {
+            "id": 117,
+            "name": "Architecture"
+          }
+        }
+      },
+      {
+        "year": 2020,
+        "built": 1,
+        "addedOnly": 0,
+        "exampleSet": {
+          "uuid": "6c4de017-4e66-4486-9771-46b5e94cd8ae",
+          "setNumber": "21323-1",
+          "name": "Grand Piano",
+          "setImageUrl": "https://d1vkkzx0dvroko.cloudfront.net/21323-1/main.jpg",
+          "slug": "grand-piano",
+          "year": "2020",
+          "numberOfParts": 3662,
+          "theme": {
+            "id": 300,
+            "name": "Ideas"
+          }
+        }
+      },
+      {
+        "year": 2024,
+        "built": 4,
+        "addedOnly": 0,
+        "exampleSet": {
+          "uuid": "642d4307-6fc8-4cac-a3fd-edb09da5a0b5",
+          "setNumber": "42164-1",
+          "name": "Off-Road Race Buggy",
+          "setImageUrl": "https://cdn.rebrickable.com/media/sets/42164-1/133715.jpg",
+          "slug": "off-road-race-buggy",
+          "year": "2024",
+          "numberOfParts": 219,
+          "theme": {
+            "id": 1,
+            "name": "Technic"
+          }
+        }
+      },
+      {
+        "year": 2025,
+        "built": 3,
+        "addedOnly": 1,
+        "exampleSet": {
+          "uuid": "3f3c266c-0f5e-4b5b-94c0-c8208e25637e",
+          "setNumber": "910049-1",
+          "name": "Adventure in Transylvania",
+          "setImageUrl": "https://d1vkkzx0dvroko.cloudfront.net/910049-1/main.jpg",
+          "slug": "adventure-in-transylvania",
+          "year": "2025",
+          "numberOfParts": 4056,
+          "theme": {
+            "id": 420,
+            "name": "BrickLink Designer Program"
+          }
+        }
+      },
+      {
+        "year": 2026,
+        "built": 41,
+        "addedOnly": 1,
+        "exampleSet": {
+          "uuid": "58c27e05-6ba1-4986-ba78-c43f22f9b57c",
+          "setNumber": "910054-1",
+          "name": "The Art Factory",
+          "setImageUrl": "https://d1vkkzx0dvroko.cloudfront.net/910054-1/main.jpg",
+          "slug": "the-art-factory-9100541-2026",
+          "year": "2026",
+          "numberOfParts": 2569,
+          "theme": {
+            "id": 420,
+            "name": "BrickLink Designer Program"
+          }
+        }
+      }
+    ]
+  }
+}

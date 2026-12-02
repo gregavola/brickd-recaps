@@ -42,13 +42,9 @@ import {
   yibWishListAdds,
 } from "@prisma/client/sql";
 import prisma from "./db";
-import s3 from "./s3";
-import sqs from "./sqs";
-import {
-  GetObjectCommand,
-  ObjectCannedACL,
-  PutObjectCommand,
-} from "@aws-sdk/client-s3";
+import s3, { uploadUserRecaps } from "./s3";
+import sqs, { USER_RECAP_BATCH_SIZE, USER_RECAP_QUEUE_URL } from "./sqs";
+import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { LoopsClient } from "loops";
 import {
   CollectionItemMediaType,
@@ -58,12 +54,13 @@ import {
 import { JsonArray } from "@prisma/client/runtime/library";
 import { SendMessageCommand } from "@aws-sdk/client-sqs";
 import { Redis, SetCommandOptions } from "@upstash/redis";
+import {
+  kickOffYearInBricks2026,
+  processYearInBricks2026,
+} from "./year-in-bricks-2026-job";
+import { yib2026Year } from "./year-in-bricks-2026-sql";
 
 // types
-
-const USER_RECAP_BATCH_SIZE = 100;
-const USER_RECAP_QUEUE_URL =
-  "https://sqs.us-east-1.amazonaws.com/726013842547/brickd-user-recaps";
 
 type MonthlyRecapAudienceUser = {
   id?: number;
@@ -307,31 +304,6 @@ export interface GlobalStats {
   totalSets: number;
   totalDistinctSets: number;
 }
-
-const uploadUserRecaps = async ({
-  data,
-  key,
-  isYIB,
-}: {
-  data: string;
-  key: string;
-  isYIB: number;
-}) => {
-  // file name
-
-  const uploadParams = {
-    Bucket: isYIB === 1 ? "brickd-yib" : "brickd-user-recaps",
-    Key: key,
-    Body: data,
-    ContentType: "application/json",
-    CacheControl: "max-age=2628000",
-    ACL: ObjectCannedACL.private,
-  };
-
-  const response = await s3.send(new PutObjectCommand(uploadParams));
-
-  return response;
-};
 
 const redis = new Redis({
   url: process.env.UPSTASH_REDIS_REST_URL || "",
@@ -1902,6 +1874,11 @@ export const kickOffTasks = async ({
 
   if (!data) {
     throw new Error(`Invalid Report found for ${reportId}`);
+  }
+
+  if (data.isYIB === 1 && data.yibYear === yib2026Year) {
+    await kickOffYearInBricks2026(data, rebuild);
+    return;
   }
 
   let startDate = dayjs.utc(data.reportDate).startOf("month");
@@ -3502,6 +3479,10 @@ export const processYearInBricks = async ({
     throw new Error(`Invalid Report found for ${reportId}`);
   }
 
+  if (data.isYIB === 1 && data.yibYear === yib2026Year) {
+    return processYearInBricks2026(data, { userId, offset, logId, logName });
+  }
+
   const { yibYear } = data;
 
   if (logId) {
@@ -3892,10 +3873,14 @@ export const runOne = async (event: any, context?: Context) => {
       throw new Error("Invalid Report ID");
     } else {
       if (data.isYIB === 1) {
-        await processYearInBricks({
-          reportId,
-          logId: null,
+        const report = await prisma.brickd_UserRecapReport.findUniqueOrThrow({
+          where: { id: reportId },
         });
+        if (report.yibYear === yib2026Year) {
+          await kickOffYearInBricks2026(report);
+        } else {
+          await processYearInBricks({ reportId, logId: null });
+        }
       } else {
         await processRecap({ reportId, logId: null });
       }
