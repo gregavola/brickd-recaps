@@ -9,10 +9,12 @@ import { setTimeout } from "node:timers/promises";
 import prisma from "./db";
 import {
   badgeStories2026,
-  collectionStories2026,
+  buildStories2026,
+  collectionChanges2026,
   community2026,
   mediaStories2026,
   socialStories2026,
+  themeStories2026,
   yib2026End,
   yib2026Start,
   yib2026Year,
@@ -199,31 +201,36 @@ type Location = {
   count: number;
 };
 type Theme = { name: string; count: number };
+type ReleaseEdition = { setId: number; year: number };
 type ReleaseYear = {
   year: number;
   built: number;
   addedOnly: number;
   exampleSetId: number;
 };
-type CollectionStory = {
+type BuildStory = {
   id: number;
   uuid: string;
   userName: string;
   avatar: string;
   zone: string;
   itemCount: number;
-  addedToList: bigint;
   setsBuilt: bigint;
   piecesBuilt: bigint;
   builtSets: SetArtwork[];
   seconds: bigint | null;
   builds: bigint | null;
+  builtEditions: ReleaseEdition[];
+};
+type CollectionChanges = {
+  id: number;
+  addedToList: bigint;
   setsAdded: bigint;
   setsAcquired: bigint;
   locations: Location[];
-  themes: Theme[];
-  releaseYears: ReleaseYear[];
+  addedEditions: ReleaseEdition[];
 };
+type ThemeStory = { id: number; themes: Theme[] };
 type SocialStory = {
   id: number;
   likes: bigint;
@@ -676,6 +683,34 @@ const indexById = <T extends { id: number }>(rows: T[]) =>
   new Map(rows.map((row) => [row.id, row]));
 const present = <T>(value: T | null | undefined): value is T => value != null;
 
+const releaseYearsFor = (
+  builtEditions: ReleaseEdition[],
+  addedEditions: ReleaseEdition[],
+) => {
+  const builtIds = new Set(builtEditions.map(({ setId }) => setId));
+  // SQL orders editions by set ID. Process built sets first so the example
+  // for each year is the lowest-ID built set if there is one.
+  const editions = [
+    ...builtEditions.map((edition) => ({ ...edition, built: true })),
+    ...addedEditions
+      .filter(({ setId }) => !builtIds.has(setId))
+      .map((edition) => ({ ...edition, built: false })),
+  ];
+  const years = new Map<number, ReleaseYear>();
+  for (const { setId, year, built } of editions) {
+    const totals = years.get(year) ?? {
+      year,
+      built: 0,
+      addedOnly: 0,
+      exampleSetId: setId,
+    };
+    if (built) totals.built++;
+    else totals.addedOnly++;
+    years.set(year, totals);
+  }
+  return [...years.values()].sort((a, b) => a.year - b.year);
+};
+
 const getSocialStories = async (
   userIds: number[],
   onQueryProgress?: QueryReporter,
@@ -697,29 +732,60 @@ const getSocialStories = async (
 export const generateYearInBricks2026 = async (
   userIds: number[],
   onQueryProgress?: QueryReporter,
+  communityStats?: Promise<CommunityStats2026>,
 ) => {
   if (userIds.length === 0) return [];
-  const [collectionRows, socialRows, mediaRows, badgeRows, community] =
-    await Promise.all([
-      trackQuery(
-        "Collection stats",
-        () =>
-          prisma.$queryRaw<CollectionStory[]>(collectionStories2026(userIds)),
-        onQueryProgress,
+  const [
+    buildRows,
+    changeRows,
+    themeRows,
+    socialRows,
+    mediaRows,
+    badgeRows,
+    community,
+  ] = await Promise.all([
+    trackQuery(
+      "Build stats",
+      () => prisma.$queryRaw<BuildStory[]>(buildStories2026(userIds)),
+      onQueryProgress,
+    ),
+    trackQuery(
+      "Collection changes and locations",
+      () =>
+        prisma.$queryRaw<CollectionChanges[]>(collectionChanges2026(userIds)),
+      onQueryProgress,
+    ),
+    trackQuery(
+      "Top themes",
+      () => prisma.$queryRaw<ThemeStory[]>(themeStories2026(userIds)),
+      onQueryProgress,
+    ),
+    getSocialStories(userIds, onQueryProgress),
+    trackQuery(
+      "Media rankings",
+      () => prisma.$queryRaw<MediaRanking[]>(mediaStories2026(userIds)),
+      onQueryProgress,
+    ),
+    trackQuery(
+      "Badges earned",
+      () => prisma.$queryRaw<BadgeStory[]>(badgeStories2026(userIds)),
+      onQueryProgress,
+    ),
+    communityStats ?? get2026CommunityStats({ onQueryProgress }),
+  ]);
+  const changesById = indexById(changeRows);
+  const themesById = indexById(themeRows);
+  const collectionRows = buildRows.map((row) => {
+    const changes = changesById.get(row.id);
+    return {
+      ...row,
+      changes,
+      releaseYears: releaseYearsFor(
+        row.builtEditions,
+        changes?.addedEditions ?? [],
       ),
-      getSocialStories(userIds, onQueryProgress),
-      trackQuery(
-        "Media rankings",
-        () => prisma.$queryRaw<MediaRanking[]>(mediaStories2026(userIds)),
-        onQueryProgress,
-      ),
-      trackQuery(
-        "Badges earned",
-        () => prisma.$queryRaw<BadgeStory[]>(badgeStories2026(userIds)),
-        onQueryProgress,
-      ),
-      get2026CommunityStats({ onQueryProgress }),
-    ]);
+    };
+  });
   const setIds = [
     ...new Set(
       collectionRows.flatMap((row) =>
@@ -859,7 +925,7 @@ export const generateYearInBricks2026 = async (
         },
         user: { userName, avatar: webUrl(row.avatar) },
         numbers: {
-          addedToList: count(row.addedToList),
+          addedToList: count(row.changes?.addedToList ?? 0),
           setsBuilt: count(row.setsBuilt),
           piecesBuilt,
           builtSets: row.builtSets
@@ -880,11 +946,11 @@ export const generateYearInBricks2026 = async (
             ? activityPost(activity, views)
             : null,
         wishlist: {
-          setsAdded: count(row.setsAdded),
-          setsAcquired: count(row.setsAcquired),
+          setsAdded: count(row.changes?.setsAdded ?? 0),
+          setsAcquired: count(row.changes?.setsAcquired ?? 0),
         },
         places: {
-          locations: row.locations.map((location) => ({
+          locations: (row.changes?.locations ?? []).map((location) => ({
             ...location,
             name: label(location.name) ?? "Unknown location",
             city: label(location.city),
@@ -892,7 +958,7 @@ export const generateYearInBricks2026 = async (
           })),
         },
         themes: {
-          topThemes: row.themes.map((theme) => ({
+          topThemes: (themesById.get(row.id)?.themes ?? []).map((theme) => ({
             name: label(theme.name) ?? "Unknown theme",
             count: count(theme.count),
           })),

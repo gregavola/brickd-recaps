@@ -21,8 +21,9 @@ npm run --silent yib:2026 -- --user-id 123 --output ./preview.json
 
 `numbers.builtSets` lists up to 10 distinct catalog sets with usable artwork,
 ordered by their latest qualifying completion in the user's reporting window.
-`themes.topThemes` counts distinct completed sets under each mapped parent
-theme in the same reporting window.
+`themes.topThemes` groups distinct sets completed in the reporting window by
+`brickd_ParentTheme` through `brickd_ParentThemeItems`. Each set counts once
+per mapped parent, and each entry uses the parent theme's name.
 `media.topPosts` ranks public uploads created in the user's reporting window
 by their lifetime non-bot views.
 See the [build timeline contract](docs/year-in-bricks-2026-build-timeline.md) for

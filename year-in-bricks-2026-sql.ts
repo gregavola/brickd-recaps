@@ -152,8 +152,7 @@ const catalogImage = (column: Prisma.Sql) => Prisma.sql`
   THEN BTRIM(${column}) END
 `;
 
-export const collectionStories2026 = (userIds: number[]) => Prisma.sql`
-  WITH ${selectedWindows(userIds)},
+const collectionItems = Prisma.sql`
   items AS (
     SELECT i.*, c."isWishList", w.starts, w.ends
     FROM user_windows w
@@ -163,7 +162,27 @@ export const collectionStories2026 = (userIds: number[]) => Prisma.sql`
   ),
   owned_items AS (
     SELECT * FROM items WHERE "isWishList" = 0
-  ),
+  )
+`;
+
+const catalogReleaseYears = (editions: Prisma.Sql) => Prisma.sql`
+  COALESCE((
+    SELECT jsonb_agg(jsonb_build_object('setId', e."setId", 'year', e.year) ORDER BY e."setId")
+    FROM (
+      SELECT d."setId", CASE
+        WHEN s."yearNumeric" > 0 THEN s."yearNumeric"
+        WHEN s.year ~ '^[0-9]{4}$' THEN s.year::int
+      END AS year
+      FROM (${editions}) d
+      JOIN brickd."brickd_Set" s ON s.id = d."setId"
+    ) e
+    WHERE e.year BETWEEN 1 AND ${yib2026Year}
+  ), '[]'::jsonb)
+`;
+
+export const buildStories2026 = (userIds: number[]) => Prisma.sql`
+  WITH ${selectedWindows(userIds)},
+  ${collectionItems},
   ${buildEvents},
   recent_built_sets AS (
     SELECT b."userId", b."setId", MAX(b.completed_at) AS completed_at
@@ -171,6 +190,64 @@ export const collectionStories2026 = (userIds: number[]) => Prisma.sql`
     WHERE b.copies > 0
     GROUP BY b."userId", b."setId"
   ),
+  timed_builds AS (
+    SELECT i."userId", COALESCE(r."totalDuration", n.duration) AS duration
+    FROM owned_items i
+    JOIN brickd."brickd_UserCollectionItemBuildRun" r ON r."collectionItemId" = i.id
+    LEFT JOIN LATERAL (
+      SELECT SUM(n.duration)::bigint AS duration
+      FROM brickd."brickd_UserCollectionItemNote" n
+      WHERE r."totalDuration" IS NULL AND n."buildRunId" = r.id AND n.duration > 0
+    ) n ON TRUE
+    WHERE r."buildStatus" = 'BUILT' AND ${inWindow(Prisma.sql`r."completedAt"`)}
+    UNION ALL
+    SELECT i."userId", i."totalDuration"
+    FROM owned_items i
+    LEFT JOIN run_completions r ON r.item_id = i.id
+    WHERE ${legacyCompletion}
+  ),
+  time_totals AS (
+    SELECT "userId", SUM(duration)::bigint AS seconds, COUNT(*) AS builds
+    FROM timed_builds
+    WHERE duration > 0
+    GROUP BY "userId"
+  )
+  SELECT w.id, w.uuid, w."userName", w.avatar, w.zone,
+    (
+      SELECT COUNT(*) FROM brickd."brickd_UserCollectionItem" i
+      WHERE i."userId" = w.id AND i."createdAt" >= w.starts AND i."createdAt" < w.ends
+    )::int AS "itemCount",
+    COALESCE(b.sets, 0)::bigint AS "setsBuilt", COALESCE(b.pieces, 0)::bigint AS "piecesBuilt",
+    COALESCE((
+      SELECT jsonb_agg(to_jsonb(r) - 'id' - 'completed_at' ORDER BY r.completed_at DESC, r.id)
+      FROM (
+        SELECT s.id, s.uuid, s."setNumber", s.name, art."setImageUrl",
+          art."customSetImageUrl", recent.completed_at
+        FROM recent_built_sets recent
+        JOIN brickd."brickd_Set" s ON s.id = recent."setId"
+        CROSS JOIN LATERAL (
+          SELECT
+            ${catalogImage(Prisma.sql`s."setImageUrl"`)} AS "setImageUrl",
+            ${catalogImage(Prisma.sql`s."customSetImageUrl"`)} AS "customSetImageUrl"
+        ) art
+        WHERE recent."userId" = w.id
+          AND (art."setImageUrl" IS NOT NULL OR art."customSetImageUrl" IS NOT NULL)
+        ORDER BY recent.completed_at DESC, s.id LIMIT 10
+      ) r
+    ), '[]'::jsonb) AS "builtSets",
+    t.seconds, t.builds,
+    ${catalogReleaseYears(Prisma.sql`
+      SELECT "setId" FROM recent_built_sets WHERE "userId" = w.id
+    `)} AS "builtEditions"
+  FROM user_windows w
+  LEFT JOIN built_by_user b ON b."userId" = w.id
+  LEFT JOIN time_totals t ON t."userId" = w.id
+  ORDER BY w.id
+`;
+
+export const collectionChanges2026 = (userIds: number[]) => Prisma.sql`
+  WITH ${selectedWindows(userIds)},
+  ${collectionItems},
   moves AS (
     SELECT i.id AS item_id,
       MIN(m."createdAt") AS first_move,
@@ -204,7 +281,11 @@ export const collectionStories2026 = (userIds: number[]) => Prisma.sql`
       GREATEST(i.quantity - COALESCE(c.copies, 0), CASE WHEN c.copies > 0 THEN 1 ELSE 0 END) AS copies
     FROM owned_items i
     LEFT JOIN moves m ON m.item_id = i.id
-    LEFT JOIN child_counts c ON c.item_id = i.id
+    LEFT JOIN LATERAL (
+      SELECT COUNT(*)::int AS copies
+      FROM brickd."brickd_UserCollectionItemChildren" c
+      WHERE c."collectionItemId" = i.id
+    ) c ON TRUE
     UNION ALL
     SELECT i.id, i."userId", i."setId", i.starts, i.ends, c."locationId",
       c."createdAt", c."purchaseDate", 1
@@ -216,28 +297,6 @@ export const collectionStories2026 = (userIds: number[]) => Prisma.sql`
     FROM copy_dates i
     WHERE i.copies > 0 AND ${inWindow(Prisma.sql`i.added_at`)}
     GROUP BY i."userId", i."setId"
-  ),
-  timed_builds AS (
-    SELECT i."userId", COALESCE(r."totalDuration", n.duration) AS duration
-    FROM owned_items i
-    JOIN brickd."brickd_UserCollectionItemBuildRun" r ON r."collectionItemId" = i.id
-    LEFT JOIN LATERAL (
-      SELECT SUM(n.duration)::bigint AS duration
-      FROM brickd."brickd_UserCollectionItemNote" n
-      WHERE r."totalDuration" IS NULL AND n."buildRunId" = r.id AND n.duration > 0
-    ) n ON TRUE
-    WHERE r."buildStatus" = 'BUILT' AND ${inWindow(Prisma.sql`r."completedAt"`)}
-    UNION ALL
-    SELECT i."userId", i."totalDuration"
-    FROM owned_items i
-    LEFT JOIN run_completions r ON r.item_id = i.id
-    WHERE ${legacyCompletion}
-  ),
-  time_totals AS (
-    SELECT "userId", SUM(duration)::bigint AS seconds, COUNT(*) AS builds
-    FROM timed_builds
-    WHERE duration > 0
-    GROUP BY "userId"
   ),
   wishlist_additions AS (
     SELECT i."userId", COUNT(*) AS adds
@@ -271,7 +330,35 @@ export const collectionStories2026 = (userIds: number[]) => Prisma.sql`
     WHERE i.copies > 0 AND i."locationId" IS NOT NULL
       AND ${inWindow(Prisma.sql`COALESCE(i.purchase_at, i.added_at)`)}
     GROUP BY i."userId", i."locationId"
-  ),
+  )
+  SELECT w.id,
+    COALESCE((SELECT SUM(a.copies) FROM added_sets a WHERE a."userId" = w.id), 0)::bigint AS "addedToList",
+    COALESCE(wa.adds, 0)::bigint AS "setsAdded", COALESCE(ac.acquired, 0)::bigint AS "setsAcquired",
+    COALESCE((
+      SELECT jsonb_agg(to_jsonb(r) - 'id' ORDER BY r.count DESC, r.id)
+      FROM (
+        SELECT l.id, l.name, NULLIF(CONCAT_WS(', ', NULLIF(l.city, ''), NULLIF(l.region, '')), '') AS city,
+          CASE WHEN l."isOnline" = 0 AND l.latitude BETWEEN -90 AND 90
+            AND l.longitude BETWEEN -180 AND 180 THEN l.latitude END AS latitude,
+          CASE WHEN l."isOnline" = 0 AND l.latitude BETWEEN -90 AND 90
+            AND l.longitude BETWEEN -180 AND 180 THEN l.longitude END AS longitude,
+          lc.count
+        FROM location_counts lc JOIN brickd."brickd_Location" l ON l.id = lc."locationId"
+        WHERE lc."userId" = w.id
+        ORDER BY lc.count DESC, l.id LIMIT 5
+      ) r
+    ), '[]'::jsonb) AS locations,
+    ${catalogReleaseYears(Prisma.sql`
+      SELECT "setId" FROM added_sets WHERE "userId" = w.id
+    `)} AS "addedEditions"
+  FROM user_windows w
+  LEFT JOIN wishlist_additions wa ON wa."userId" = w.id
+  LEFT JOIN acquisitions ac ON ac."userId" = w.id
+  ORDER BY w.id
+`;
+
+export const themeStories2026 = (userIds: number[]) => Prisma.sql`
+  WITH ${selectedWindows(userIds)},
   theme_built_sets AS (
     SELECT DISTINCT i."userId", i."setId"
     FROM user_windows w
@@ -294,98 +381,25 @@ export const collectionStories2026 = (userIds: number[]) => Prisma.sql`
         WHERE completions.completed_at >= w.starts AND completions.completed_at < w.ends
       )
   ),
-  theme_counts AS (
-    SELECT b."userId", m."parentId", COUNT(DISTINCT b."setId") AS count
+  parent_theme_counts AS (
+    SELECT b."userId", p.id, p.name, COUNT(DISTINCT b."setId") AS count
     FROM theme_built_sets b
     JOIN brickd."brickd_Set" s ON s.id = b."setId"
-    JOIN brickd."brickd_Theme" t ON t."rebrickableId" = s."themeId"
-    JOIN brickd."brickd_ParentThemeItems" m ON m."themeId" = t."rebrickableId"
-    GROUP BY b."userId", m."parentId"
-  ),
-  distinct_sets AS (
-    SELECT a."userId", a."setId", FALSE AS built FROM added_sets a
-    UNION ALL
-    SELECT b."userId", b."setId", TRUE AS built FROM completed_copies b WHERE b.copies > 0
-  ),
-  editions AS (
-    SELECT d."userId", d."setId", BOOL_OR(d.built) AS built
-    FROM distinct_sets d
-    GROUP BY d."userId", d."setId"
-  ),
-  catalog_years AS (
-    SELECT e.*, CASE
-      WHEN s."yearNumeric" > 0 THEN s."yearNumeric"
-      WHEN s.year ~ '^[0-9]{4}$' THEN s.year::int
-    END AS year
-    FROM editions e
-    JOIN brickd."brickd_Set" s ON s.id = e."setId"
-  ),
-  release_years AS (
-    SELECT e."userId", e.year, COUNT(*) FILTER (WHERE built) AS built,
-      COUNT(*) FILTER (WHERE NOT built) AS "addedOnly",
-      (ARRAY_AGG(e."setId" ORDER BY e.built DESC, e."setId"))[1] AS "exampleSetId"
-    FROM catalog_years e
-    WHERE e.year BETWEEN 1 AND ${yib2026Year}
-    GROUP BY e."userId", e.year
+    JOIN brickd."brickd_ParentThemeItems" m ON m."themeId" = s."themeId"
+    JOIN brickd."brickd_ParentTheme" p ON p.id = m."parentId"
+    GROUP BY b."userId", p.id
   )
-  SELECT w.id, w.uuid, w."userName", w.avatar, w.zone,
-    (
-      SELECT COUNT(*) FROM brickd."brickd_UserCollectionItem" i
-      WHERE i."userId" = w.id AND i."createdAt" >= w.starts AND i."createdAt" < w.ends
-    )::int AS "itemCount",
-    COALESCE((SELECT SUM(a.copies) FROM added_sets a WHERE a."userId" = w.id), 0)::bigint AS "addedToList",
-    COALESCE(b.sets, 0)::bigint AS "setsBuilt", COALESCE(b.pieces, 0)::bigint AS "piecesBuilt",
-    COALESCE((
-      SELECT jsonb_agg(to_jsonb(r) - 'id' - 'completed_at' ORDER BY r.completed_at DESC, r.id)
-      FROM (
-        SELECT s.id, s.uuid, s."setNumber", s.name, art."setImageUrl",
-          art."customSetImageUrl", recent.completed_at
-        FROM recent_built_sets recent
-        JOIN brickd."brickd_Set" s ON s.id = recent."setId"
-        CROSS JOIN LATERAL (
-          SELECT
-            ${catalogImage(Prisma.sql`s."setImageUrl"`)} AS "setImageUrl",
-            ${catalogImage(Prisma.sql`s."customSetImageUrl"`)} AS "customSetImageUrl"
-        ) art
-        WHERE recent."userId" = w.id
-          AND (art."setImageUrl" IS NOT NULL OR art."customSetImageUrl" IS NOT NULL)
-        ORDER BY recent.completed_at DESC, s.id LIMIT 10
-      ) r
-    ), '[]'::jsonb) AS "builtSets",
-    t.seconds, t.builds,
-    COALESCE(wa.adds, 0)::bigint AS "setsAdded", COALESCE(ac.acquired, 0)::bigint AS "setsAcquired",
+  SELECT w.id,
     COALESCE((
       SELECT jsonb_agg(to_jsonb(r) - 'id' ORDER BY r.count DESC, r.id)
       FROM (
-        SELECT l.id, l.name, NULLIF(CONCAT_WS(', ', NULLIF(l.city, ''), NULLIF(l.region, '')), '') AS city,
-          CASE WHEN l."isOnline" = 0 AND l.latitude BETWEEN -90 AND 90
-            AND l.longitude BETWEEN -180 AND 180 THEN l.latitude END AS latitude,
-          CASE WHEN l."isOnline" = 0 AND l.latitude BETWEEN -90 AND 90
-            AND l.longitude BETWEEN -180 AND 180 THEN l.longitude END AS longitude,
-          lc.count
-        FROM location_counts lc JOIN brickd."brickd_Location" l ON l.id = lc."locationId"
-        WHERE lc."userId" = w.id
-        ORDER BY lc.count DESC, l.id LIMIT 5
+        SELECT p.id, p.name, p.count
+        FROM parent_theme_counts p
+        WHERE p."userId" = w.id
+        ORDER BY p.count DESC, p.id LIMIT 5
       ) r
-    ), '[]'::jsonb) AS locations,
-    COALESCE((
-      SELECT jsonb_agg(to_jsonb(r) - 'id' ORDER BY r.count DESC, r.id)
-      FROM (
-        SELECT p.id, p.name, tc.count
-        FROM theme_counts tc JOIN brickd."brickd_ParentTheme" p ON p.id = tc."parentId"
-        WHERE tc."userId" = w.id
-        ORDER BY tc.count DESC, p.id LIMIT 5
-      ) r
-    ), '[]'::jsonb) AS themes,
-    COALESCE((
-      SELECT jsonb_agg(to_jsonb(ry) - 'userId' ORDER BY ry.year)
-      FROM release_years ry WHERE ry."userId" = w.id
-    ), '[]'::jsonb) AS "releaseYears"
+    ), '[]'::jsonb) AS themes
   FROM user_windows w
-  LEFT JOIN built_by_user b ON b."userId" = w.id
-  LEFT JOIN time_totals t ON t."userId" = w.id
-  LEFT JOIN wishlist_additions wa ON wa."userId" = w.id
-  LEFT JOIN acquisitions ac ON ac."userId" = w.id
   ORDER BY w.id
 `;
 

@@ -175,6 +175,7 @@ const publishYearInBricks2026 = async (
     startedAt: Date;
     startedAtMs: number;
     socialQueryMs?: number;
+    queriesMs: Record<string, number>;
   },
 ) => {
   const { userId, userUuid, report } = generated;
@@ -218,8 +219,14 @@ const publishYearInBricks2026 = async (
   });
 
   if (progress.logId !== null && progress.userOffset !== undefined) {
-    await prisma.brickd_UserRecapReportLog.update({
-      where: { id: progress.logId },
+    await prisma.brickd_UserRecapReportLog.updateMany({
+      where: {
+        id: progress.logId,
+        OR: [
+          { currentOffset: null },
+          { currentOffset: { lt: progress.userOffset } },
+        ],
+      },
       data: { currentOffset: progress.userOffset, updatedAt: new Date() },
     });
   }
@@ -237,6 +244,7 @@ const publishYearInBricks2026 = async (
       totalSets: itemCount,
       durationMs: Number((performance.now() - progress.startedAtMs).toFixed(3)),
       socialQueryMs: progress.socialQueryMs,
+      queriesMs: progress.queriesMs,
       startedAt: progress.startedAt.toISOString(),
       completedAt: new Date().toISOString(),
       userTimeZone: report.window.timeZone,
@@ -262,7 +270,7 @@ export const processYearInBricks2026 = async (
   },
 ) => {
   assert2026Report(report);
-  const startedAt = performance.now();
+  const batchStartedAtMs = performance.now();
   const logUsers = (userIds: number[], batchStartOffset: number | null) => {
     console.log(
       JSON.stringify({
@@ -275,39 +283,58 @@ export const processYearInBricks2026 = async (
       }),
     );
   };
-  const socialQueryTimes = new Map<number, number>();
-  const logQueryProgress = (progress: QueryProgress) => {
-    if (progress.status === "finished" && progress.userId !== undefined) {
-      socialQueryTimes.set(
-        progress.userId,
-        Number(progress.durationMs.toFixed(3)),
-      );
-    } else if (progress.status === "failed") {
-      console.error(
-        JSON.stringify({
-          event: "yib_recap_query_failed",
-          reportId: report.id,
-          logId,
-          batchStartOffset: offset ?? null,
-          userId: progress.userId ?? userId ?? null,
-          query: progress.label,
-          durationMs: Number(progress.durationMs.toFixed(3)),
-        }),
-      );
-    }
+  const startUser = (userId: number, userOffset: number | null) => {
+    const startedAt = new Date();
+    const startedAtMs = performance.now();
+    const timings: {
+      socialQueryMs?: number;
+      queriesMs: Record<string, number>;
+    } = { queriesMs: {} };
+    console.log(
+      JSON.stringify({
+        event: "yib_recap_user_started",
+        reportId: report.id,
+        logId,
+        batchStartOffset: offset ?? null,
+        userOffset,
+        userId,
+      }),
+    );
+    const onQueryProgress = (progress: QueryProgress) => {
+      if (progress.status === "finished") {
+        const durationMs = Number(progress.durationMs.toFixed(3));
+        if (progress.userId === undefined)
+          timings.queriesMs[progress.label] = durationMs;
+        else timings.socialQueryMs = durationMs;
+      } else if (progress.status === "failed") {
+        console.error(
+          JSON.stringify({
+            event: "yib_recap_query_failed",
+            reportId: report.id,
+            logId,
+            batchStartOffset: offset ?? null,
+            userOffset,
+            userId,
+            query: progress.label,
+            durationMs: Number(progress.durationMs.toFixed(3)),
+          }),
+        );
+      }
+    };
+    return { startedAt, startedAtMs, timings, onQueryProgress };
   };
   if (userId !== undefined) {
-    const userStartedAt = new Date();
     logUsers([userId], null);
+    const user = startUser(userId, null);
     const generated = await generateSingleYearInBricks2026(
       userId,
-      logQueryProgress,
+      user.onQueryProgress,
     );
     return publishYearInBricks2026(report.id, generated, generated.itemCount, {
       logId,
-      startedAt: userStartedAt,
-      startedAtMs: startedAt,
-      socialQueryMs: socialQueryTimes.get(userId),
+      startedAt: user.startedAt,
+      startedAtMs: user.startedAtMs,
+      ...user.timings,
     });
   }
   if (offset == null || !logId || !report.startTime) {
@@ -322,7 +349,7 @@ export const processYearInBricks2026 = async (
   };
   const log = await prisma.brickd_UserRecapReportLog.findFirst({
     where: { ...runFilter, id: logId, offset },
-    select: { id: true, status: true },
+    select: { id: true, status: true, currentOffset: true },
   });
   if (!log || log.status === "JOBCOMPLETE") return;
 
@@ -348,18 +375,42 @@ export const processYearInBricks2026 = async (
   });
 
   try {
-    const userIds = audience.map((user) => user.userId);
-    logUsers(userIds, offset);
-    const generated = await generateYearInBricks2026(userIds, logQueryProgress);
-    const audienceRows = new Map(
-      audience.map((user, index) => [
-        user.userId,
-        { totalSets: user.totalSets, userOffset: offset + index },
-      ]),
-    );
+    const pending = audience
+      .map((user, index) => ({ ...user, userOffset: offset + index }))
+      .filter(
+        ({ userOffset }) => userOffset > (log.currentOffset ?? offset - 1),
+      );
     const batchEndOffset = offset + audience.length - 1;
-    for (const user of generated) {
-      const { totalSets, userOffset } = audienceRows.get(user.userId);
+    logUsers(
+      pending.map(({ userId }) => userId),
+      offset,
+    );
+
+    let communityStats: ReturnType<typeof get2026CommunityStats> | undefined;
+    for (const { userId, totalSets, userOffset } of pending) {
+      const progress = startUser(userId, userOffset);
+      communityStats ??= get2026CommunityStats({
+        onQueryProgress: progress.onQueryProgress,
+      });
+      const [user] = await generateYearInBricks2026(
+        [userId],
+        progress.onQueryProgress,
+        communityStats,
+      );
+      if (!user) {
+        console.log(
+          JSON.stringify({
+            event: "yib_recap_user_skipped",
+            reportId: report.id,
+            logId: log.id,
+            userId,
+            userOffset,
+            reason: "user_not_found",
+          }),
+        );
+        continue;
+      }
+
       await publishYearInBricks2026(
         report.id,
         user,
@@ -369,9 +420,9 @@ export const processYearInBricks2026 = async (
           batchStartOffset: offset,
           batchEndOffset,
           userOffset,
-          startedAt: new Date(),
-          startedAtMs: performance.now(),
-          socialQueryMs: socialQueryTimes.get(user.userId),
+          startedAt: progress.startedAt,
+          startedAtMs: progress.startedAtMs,
+          ...progress.timings,
         },
       );
     }
@@ -389,7 +440,7 @@ export const processYearInBricks2026 = async (
     data: {
       status: "JOBCOMPLETE",
       endTime,
-      timeTaken: performance.now() - startedAt,
+      timeTaken: performance.now() - batchStartedAtMs,
       updatedAt: endTime,
     },
   });
