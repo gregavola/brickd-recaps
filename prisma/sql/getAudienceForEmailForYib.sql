@@ -1,21 +1,22 @@
-SELECT
-    u.id,
-    u."uuid",
-    ura."createdAt",
-    yibu."uuid" as "reportUuid",
-    u."userName",
-    u."enableCommunicationEmails"
-FROM
-    "brickd"."brickd_UserRecapReportAudience" AS ura
-    JOIN "brickd"."brickd_User" AS u ON u."id" = ura."userId"
-    JOIN "brickd"."brickd_YearInBrickUser" AS yibu ON yibu."userId" = ura."userId"
-    AND yibu."reportId" = ura."reportId"
-WHERE
-    ura."reportId" = $1
-    AND yibu."status" <> 'COMPLETE'
-ORDER by
-    u.id
-OFFSET
-    $2
-LIMIT
-    $3
+WITH page AS (
+    SELECT DISTINCT ON (u.id)
+        u.id,
+        u."uuid",
+        yibu."createdAt",
+        yibu."uuid" AS "reportUuid",
+        u."userName",
+        u."enableCommunicationEmails",
+        yibu."status"
+    FROM "brickd"."brickd_YearInBrickUser" AS yibu
+    JOIN "brickd"."brickd_User" AS u ON u.id = yibu."userId"
+    WHERE yibu."reportId" = $1
+        AND BTRIM(yibu."dataUrl") <> ''
+    ORDER BY u.id, yibu.id
+    OFFSET $2
+    LIMIT $3
+)
+SELECT id, "uuid", "createdAt", "reportUuid", "userName", "enableCommunicationEmails"
+FROM page
+-- Choose the page before filtering completed sends to keep offsets stable.
+WHERE "status" <> 'COMPLETE'
+ORDER BY id;

@@ -1,15 +1,14 @@
 SELECT
     u.id,
     u."uuid",
-    ura."createdAt",
+    yibu."createdAt",
     u."userName",
-    yibu."uuid" as "reportUuid",
+    yibu."uuid" AS "reportUuid",
     u."enableCommunicationEmails"
-FROM
-    "brickd"."brickd_UserRecapReportAudience" AS ura
-    JOIN "brickd"."brickd_User" AS u ON u."id" = ura."userId"
-    JOIN "brickd"."brickd_YearInBrickUser" AS yibu ON yibu."userId" = ura."userId"
-    AND yibu."reportId" = ura."reportId"
-WHERE
-    ura."reportId" = $1
-    and u.id = $2
+FROM "brickd"."brickd_YearInBrickUser" AS yibu
+JOIN "brickd"."brickd_User" AS u ON u.id = yibu."userId"
+WHERE yibu."reportId" = $1
+    AND u.id = $2
+    AND BTRIM(yibu."dataUrl") <> ''
+ORDER BY yibu.id
+LIMIT 1;
