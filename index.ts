@@ -45,7 +45,8 @@ import prisma from "./db";
 import s3, { uploadUserRecaps } from "./s3";
 import sqs, { USER_RECAP_BATCH_SIZE, USER_RECAP_QUEUE_URL } from "./sqs";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
-import { LoopsClient } from "loops";
+import { LoopsClient, RateLimitExceededError } from "loops";
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   CollectionItemMediaType,
   DiscussionPostType,
@@ -1688,6 +1689,20 @@ const getMonthlyStats = async ({
   return values;
 };
 
+// Leave room for other callers on the Loops team's 20 requests/second limit.
+const loopsSendIntervalMs = Math.ceil(1000 / 15);
+const loopsSendScheduleKey = "brickd-recaps:loops:next-send";
+const reserveLoopsSend = `
+  local clock = redis.call('TIME')
+  local now = tonumber(clock[1]) * 1000 + math.floor(tonumber(clock[2]) / 1000)
+  local scheduled = math.max(now, tonumber(redis.call('GET', KEYS[1])) or now)
+  local interval = tonumber(ARGV[1])
+  local wait = scheduled - now
+  redis.call('SET', KEYS[1], scheduled + interval, 'PX', wait + interval)
+  return wait
+`;
+const loopsRateLimitRetries = 3;
+
 export const sendLoopsEvent = async ({
   userId,
   eventName,
@@ -1699,13 +1714,40 @@ export const sendLoopsEvent = async ({
 }) => {
   const loops = new LoopsClient(process.env.LOOPS_API_KEY || "");
 
-  const data = await loops.sendEvent({
-    userId,
-    eventName,
-    eventProperties: properties,
-  });
+  for (let attempt = 0; ; attempt++) {
+    const waitMs = await redis.eval<[number], number>(
+      reserveLoopsSend,
+      [loopsSendScheduleKey],
+      [loopsSendIntervalMs],
+    );
+    if (waitMs > 0) await sleep(waitMs);
 
-  return data;
+    try {
+      return await loops.sendEvent({
+        userId,
+        eventName,
+        eventProperties: properties,
+      });
+    } catch (error) {
+      if (
+        !(error instanceof RateLimitExceededError) ||
+        attempt >= loopsRateLimitRetries
+      ) {
+        throw error;
+      }
+
+      const retryInMs = 1000 * 2 ** attempt + Math.floor(Math.random() * 250);
+      console.warn(
+        JSON.stringify({
+          event: "loops_send_rate_limited",
+          eventName,
+          retry: attempt + 1,
+          retryInMs,
+        }),
+      );
+      await sleep(retryInMs);
+    }
+  }
 };
 
 const sendYearInBricksEmailEvent = (userId: string, year: number) =>
